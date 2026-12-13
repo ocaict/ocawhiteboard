@@ -1,6 +1,6 @@
 # ocawhiteboard — offline Excalidraw-based whiteboard for the desktop
 
-Working title: **ocawhiteboard**. Status: planning approved; Phase 0 done, Phase 1 core done, Phase 2 started.
+Working title: **ocawhiteboard**. Status: planning approved; Phase 0 done, Phase 1 core done, Phase 2 started; repo ready for GitHub.
 
 ## Decisions
 
@@ -76,7 +76,8 @@ Verified over WebView2 remote debugging: editor canvas and toolbar render, 234 f
 - [x] Crash recovery prompt at start-up; snapshot removed after save or clean exit
 - [x] Recent files (8 max) in the File menu, with missing-file removal
 - [x] PNG / SVG export, Copy as image, theme choice (System / Light / Dark), About and shortcut dialogs
-- [ ] Windows installer/packaging plus CI build
+- [x] CI build check on GitHub Actions (`.github/workflows/build.yml`)
+- [ ] Windows installer/packaging (release workflow)
 
 Prompts use an in-app dialog, not `os.showMessageBox`: the native message box closed by itself on WebView2 when tested. Native open/save dialogs are still used for files and need a manual click-through.
 
