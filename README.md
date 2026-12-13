@@ -75,7 +75,7 @@ Drawings are plain `.excalidraw` JSON with images embedded, so files stay portab
 ## From GitHub
 
 ```bash
-git clone <repository URL>
+git clone https://github.com/ocaict/ocawhiteboard.git
 cd ocawhiteboard
 npm install
 npx neu update   # downloads the Neutralino runtime + client library
