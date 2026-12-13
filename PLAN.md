@@ -85,11 +85,13 @@ Prompts use an in-app dialog, not `os.showMessageBox`: the native message box cl
 
 - [x] Multi-document tabs: switch, close (with a save prompt), New opens a tab
 - [x] Drag-drop open: drop a `.excalidraw` / `.json` scene to open it in a tab
-- [ ] Image insert/crop flow check on WebView2
+- [x] Image insert/crop flow check on WebView2
 - [x] Library import/export through the native file dialogs
 - [ ] Mermaid paste
 - [x] Recent-file thumbnails
 - [ ] Command palette audit
+
+Image insert uses WebView2's own file picker (`showOpenFilePicker`), so CDP cannot feed it a file. Verified by typing a PNG path into the picker: the image loaded, Double click opened crop mode, a drag cropped it to 78×80 of 120×80, and the autosave kept the cropped image and its data.
 
 ### Phase 3 — distribution
 
