@@ -1,0 +1,912 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Excalidraw, getSceneVersion, restore, serializeAsJSON } from "@excalidraw/excalidraw";
+import type { ExcalidrawImperativeAPI, LibraryItem } from "@excalidraw/excalidraw/types";
+import "@excalidraw/excalidraw/index.css";
+import { exitApp, setCloseHandler } from "./desktop/close";
+import { aboutText, shortcutsText } from "./desktop/dialogs";
+import { isDesktop, setWindowTitle } from "./desktop/env";
+import { createPng, createSvg } from "./desktop/export";
+import type { OpenedScene } from "./desktop/files";
+import {
+  chooseExportPath,
+  chooseSavePath,
+  downloadBlob,
+  fileNameOf,
+  openScene,
+  openSceneAt,
+  parseScene,
+  saveScene,
+  withExtension,
+  writeBinaryFile,
+  writeTextFile,
+} from "./desktop/files";
+import {
+  chooseLibraryPath,
+  chooseLibrarySavePath,
+  readLibraryFile,
+  writeLibraryFile,
+} from "./desktop/library";
+import { installMenu, type MenuAction, type ThemeChoice } from "./desktop/menu";
+import {
+  addRecent,
+  clearRecent,
+  clearRecovery,
+  pathExists,
+  readRecent,
+  readRecovery,
+  removeRecent,
+  writeRecovery,
+  type RecentEntry,
+} from "./desktop/session";
+import { forgetThumbnail } from "./desktop/thumbs";
+import { Dialog, type DialogRequest } from "./ui/Dialog";
+import { RecentPanel } from "./ui/RecentPanel";
+import { Tabs } from "./ui/Tabs";
+import { TitleBar } from "./ui/TitleBar";
+
+const UNTITLED = "Untitled";
+const APP_NAME = "ocawhiteboard";
+const THEME_KEY = "ocawhiteboard.theme";
+const AUTOSAVE_MS = 5000;
+/** Ignore editor changes right after a scene load while Excalidraw settles. */
+const BASELINE_MS = 600;
+
+/** One open document. `snapshot` is the serialized scene kept while it is inactive. */
+type Doc = {
+  id: string;
+  path: string | null;
+  name: string;
+  savedVersion: number;
+  dirty: boolean;
+  snapshot: string | null;
+};
+
+let docCounter = 0;
+
+function newDoc(): Doc {
+  docCounter += 1;
+  return {
+    id: `doc-${Date.now()}-${docCounter}`,
+    path: null,
+    name: UNTITLED,
+    savedVersion: 0,
+    dirty: false,
+    snapshot: null,
+  };
+}
+
+function storedTheme(): ThemeChoice {
+  const value = localStorage.getItem(THEME_KEY);
+  return value === "light" || value === "dark" ? value : "system";
+}
+
+export default function App() {
+  const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+  const libraryRef = useRef<LibraryItem[]>([]);
+  const [docs, setDocs] = useState<Doc[]>(() => [newDoc()]);
+  const [activeId, setActiveId] = useState<string>(() => docs[0].id);
+  const [message, setMessage] = useState<string | null>(null);
+  const [theme, setTheme] = useState<ThemeChoice>(storedTheme);
+  const [systemDark, setSystemDark] = useState(
+    () => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false,
+  );
+  const [recent, setRecent] = useState<RecentEntry[]>([]);
+  const [editorReady, setEditorReady] = useState(false);
+  const [dialog, setDialog] = useState<DialogRequest | null>(null);
+  const [recentOpen, setRecentOpen] = useState(false);
+
+  const docsRef = useRef<Doc[]>(docs);
+  const activeIdRef = useRef(activeId);
+  const savedVersionRef = useRef(0);
+  const saveRef = useRef<() => Promise<boolean>>(async () => false);
+  const promptOpen = useRef(false);
+  const quitStarted = useRef(false);
+  const recoveryChecked = useRef(false);
+  const baselineUntil = useRef(0);
+  const dialogResolve = useRef<((id: string) => void) | null>(null);
+
+  useEffect(() => {
+    docsRef.current = docs;
+  }, [docs]);
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
+  useEffect(() => {
+    localStorage.setItem(THEME_KEY, theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => setSystemDark(query.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+
+  const activeDoc = docs.find((doc) => doc.id === activeId) ?? docs[0];
+  const fileName = activeDoc?.name ?? UNTITLED;
+  const filePath = activeDoc?.path ?? null;
+  const dirty = activeDoc?.dirty ?? false;
+
+  useEffect(() => {
+    void setWindowTitle(`${dirty ? "• " : ""}${fileName} — ${APP_NAME}`);
+  }, [dirty, fileName]);
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(null), 2500);
+    return () => clearTimeout(timer);
+  }, [message]);
+
+  useEffect(() => {
+    if (!isDesktop()) return;
+    void readRecent()
+      .then(setRecent)
+      .catch(() => undefined);
+  }, []);
+
+  const ask = useCallback((request: DialogRequest): Promise<string> => {
+    return new Promise((resolve) => {
+      dialogResolve.current = resolve;
+      setDialog(request);
+    });
+  }, []);
+
+  const closeDialog = useCallback((id: string) => {
+    setDialog(null);
+    const resolve = dialogResolve.current;
+    dialogResolve.current = null;
+    resolve?.(id);
+  }, []);
+
+  const showInfo = useCallback(
+    async (title: string, body: string) => {
+      await ask({
+        title,
+        body,
+        actions: [{ id: "ok", label: "Close", primary: true }],
+        cancelId: "ok",
+      });
+    },
+    [ask],
+  );
+
+  const resolvedTheme: "light" | "dark" =
+    theme === "system" ? (systemDark ? "dark" : "light") : theme;
+
+  const api = useCallback((): ExcalidrawImperativeAPI => {
+    const instance = apiRef.current;
+    if (!instance) {
+      throw new Error("The editor is not ready yet.");
+    }
+    return instance;
+  }, []);
+
+  const sceneJson = useCallback((): string => {
+    const instance = api();
+    return serializeAsJSON(
+      instance.getSceneElements(),
+      instance.getAppState(),
+      instance.getFiles(),
+      "local",
+    );
+  }, [api]);
+
+  const setDocsList = useCallback((next: Doc[]) => {
+    docsRef.current = next;
+    setDocs(next);
+  }, []);
+
+  const setDoc = useCallback((id: string, patch: Partial<Doc>) => {
+    setDocsList(docsRef.current.map((doc) => (doc.id === id ? { ...doc, ...patch } : doc)));
+  }, [setDocsList]);
+
+  const loadScene = useCallback(
+    (json: string | null) => {
+      const instance = api();
+      if (!json) {
+        instance.updateScene({ elements: [], appState: { viewBackgroundColor: "#ffffff" } });
+        instance.history.clear();
+        return;
+      }
+      const restored = restore(parseScene(json), null, null);
+      instance.addFiles(Object.values(restored.files));
+      instance.updateScene({ elements: restored.elements, appState: restored.appState });
+      instance.history.clear();
+      instance.scrollToContent(restored.elements, { fitToContent: true });
+    },
+    [api],
+  );
+
+  /** Save the live editor scene back into the active document before leaving it. */
+  const detachActive = useCallback((): Doc[] => {
+    const instance = apiRef.current;
+    if (!instance) return docsRef.current;
+    const id = activeIdRef.current;
+    const elements = instance.getSceneElements();
+    const version = getSceneVersion(elements);
+    const next = docsRef.current.map((doc) =>
+      doc.id === id
+        ? {
+            ...doc,
+            snapshot: serializeAsJSON(elements, instance.getAppState(), instance.getFiles(), "local"),
+            dirty: version !== savedVersionRef.current,
+          }
+        : doc,
+    );
+    setDocsList(next);
+    return next;
+  }, [setDocsList]);
+
+  const liveDirty = useCallback((): boolean => {
+    const instance = apiRef.current;
+    if (!instance) return false;
+    return getSceneVersion(instance.getSceneElements()) !== savedVersionRef.current;
+  }, []);
+
+  const switchTo = useCallback(
+    (id: string) => {
+      if (id === activeIdRef.current || !apiRef.current) return;
+      const list = detachActive();
+      const target = list.find((doc) => doc.id === id);
+      if (!target) return;
+      activeIdRef.current = id;
+      setActiveId(id);
+      savedVersionRef.current = target.savedVersion;
+      baselineUntil.current = Date.now() + BASELINE_MS;
+      loadScene(target.snapshot);
+    },
+    [detachActive, loadScene],
+  );
+
+  const markSaved = useCallback(() => {
+    const instance = apiRef.current;
+    const version = instance ? getSceneVersion(instance.getSceneElements()) : 0;
+    savedVersionRef.current = version;
+    setDoc(activeIdRef.current, { savedVersion: version, dirty: false });
+  }, [setDoc]);
+
+  const addTab = useCallback(
+    (doc: Doc) => {
+      const list = apiRef.current ? detachActive() : docsRef.current;
+      setDocsList([...list, doc]);
+      activeIdRef.current = doc.id;
+      setActiveId(doc.id);
+      savedVersionRef.current = doc.savedVersion;
+      baselineUntil.current = Date.now() + BASELINE_MS;
+      if (apiRef.current) loadScene(doc.snapshot);
+    },
+    [detachActive, loadScene, setDocsList],
+  );
+
+  /** Open a scene in the current tab if it is an untouched blank, else in a new tab. */
+  const openDoc = useCallback(
+    (opened: OpenedScene) => {
+      const json = JSON.stringify(opened.scene);
+      const instance = apiRef.current;
+      if (!instance) return;
+      const current = docsRef.current.find((doc) => doc.id === activeIdRef.current);
+      const blank =
+        current !== undefined &&
+        current.path === null &&
+        getSceneVersion(instance.getSceneElements()) === 0 &&
+        !liveDirty();
+      baselineUntil.current = Date.now() + BASELINE_MS;
+      if (blank) {
+        const id = activeIdRef.current;
+        loadScene(json);
+        const version = getSceneVersion(instance.getSceneElements());
+        savedVersionRef.current = version;
+        setDoc(id, {
+          path: opened.path,
+          name: opened.name,
+          snapshot: json,
+          savedVersion: version,
+          dirty: false,
+        });
+      } else {
+        const doc = newDoc();
+        doc.path = opened.path;
+        doc.name = opened.name;
+        doc.snapshot = json;
+        const list = detachActive();
+        setDocsList([...list, doc]);
+        activeIdRef.current = doc.id;
+        setActiveId(doc.id);
+        loadScene(json);
+        const version = getSceneVersion(instance.getSceneElements());
+        savedVersionRef.current = version;
+        setDoc(doc.id, { savedVersion: version, dirty: false });
+      }
+      void clearRecovery().catch(() => undefined);
+    },
+    [detachActive, liveDirty, loadScene, setDoc, setDocsList],
+  );
+
+  const handleNew = useCallback(() => {
+    addTab(newDoc());
+  }, [addTab]);
+
+  const handleSaveAs = useCallback(async (): Promise<boolean> => {
+    const doc = docsRef.current.find((entry) => entry.id === activeIdRef.current);
+    if (!doc) return false;
+    const suggested = withExtension(doc.name === UNTITLED ? "drawing" : doc.name, "excalidraw");
+    try {
+      const json = sceneJson();
+      if (!isDesktop()) {
+        downloadBlob(new Blob([json], { type: "application/json" }), suggested);
+        setDoc(doc.id, { name: suggested, dirty: false });
+        markSaved();
+        setMessage("Downloaded");
+        return true;
+      }
+      const path = await chooseSavePath(suggested);
+      if (!path) return false;
+      const target = withExtension(path, "excalidraw");
+      await saveScene(target, json);
+      setDoc(doc.id, { path: target, name: fileNameOf(target) });
+      markSaved();
+      await clearRecovery().catch(() => undefined);
+      const entries = await addRecent(target, fileNameOf(target)).catch(() => null);
+      if (entries) setRecent(entries);
+      setMessage("Saved");
+      return true;
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not save the file.");
+      return false;
+    }
+  }, [markSaved, sceneJson, setDoc]);
+
+  const handleSave = useCallback(async (): Promise<boolean> => {
+    const doc = docsRef.current.find((entry) => entry.id === activeIdRef.current);
+    if (!doc || !doc.path) {
+      return handleSaveAs();
+    }
+    try {
+      await saveScene(doc.path, sceneJson());
+      markSaved();
+      await clearRecovery().catch(() => undefined);
+      setMessage("Saved");
+      return true;
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not save the file.");
+      return false;
+    }
+  }, [handleSaveAs, markSaved, sceneJson]);
+
+  useEffect(() => {
+    saveRef.current = handleSave;
+  }, [handleSave]);
+
+  const confirmCloseTab = useCallback(
+    async (id: string): Promise<boolean> => {
+      const doc = docsRef.current.find((entry) => entry.id === id);
+      if (!doc) return true;
+      const isActive = id === activeIdRef.current;
+      const isDirty = isActive ? liveDirty() : doc.dirty;
+      if (!isDirty) return true;
+      if (promptOpen.current) return false;
+      promptOpen.current = true;
+      try {
+        const answer = await ask({
+          title: "Unsaved changes",
+          body: `Save changes to "${doc.name}" before you close this tab?`,
+          cancelId: "cancel",
+          actions: [
+            { id: "save", label: "Save", primary: true },
+            { id: "discard", label: "Don't save" },
+            { id: "cancel", label: "Cancel" },
+          ],
+        });
+        if (answer === "save") {
+          if (!isActive) switchTo(id);
+          return saveRef.current();
+        }
+        return answer === "discard";
+      } finally {
+        promptOpen.current = false;
+      }
+    },
+    [ask, liveDirty, switchTo],
+  );
+
+  const closeTab = useCallback(
+    async (id: string) => {
+      if (!(await confirmCloseTab(id))) return;
+      const list = docsRef.current;
+      if (list.length <= 1) {
+        const fresh = newDoc();
+        setDocsList([fresh]);
+        activeIdRef.current = fresh.id;
+        setActiveId(fresh.id);
+        savedVersionRef.current = 0;
+        baselineUntil.current = Date.now() + BASELINE_MS;
+        loadScene(null);
+        void clearRecovery().catch(() => undefined);
+        return;
+      }
+      const index = list.findIndex((doc) => doc.id === id);
+      const remaining = list.filter((doc) => doc.id !== id);
+      if (id !== activeIdRef.current) {
+        setDocsList(remaining);
+        return;
+      }
+      const target = remaining[Math.min(index, remaining.length - 1)];
+      setDocsList(remaining);
+      activeIdRef.current = target.id;
+      setActiveId(target.id);
+      savedVersionRef.current = target.savedVersion;
+      baselineUntil.current = Date.now() + BASELINE_MS;
+      loadScene(target.snapshot);
+    },
+    [confirmCloseTab, loadScene, setDocsList],
+  );
+
+  const handleOpen = useCallback(
+    async (recentPath?: string) => {
+      try {
+        if (recentPath) {
+          if (!(await pathExists(recentPath))) {
+            const answer = await ask({
+              title: "File not found",
+              body: `This file no longer exists:\n${recentPath}`,
+              cancelId: "keep",
+              actions: [
+                { id: "remove", label: "Remove from list", primary: true },
+                { id: "keep", label: "Keep" },
+              ],
+            });
+            if (answer === "remove") {
+              setRecent(await removeRecent(recentPath));
+            }
+            return;
+          }
+          openDoc(await openSceneAt(recentPath));
+          setMessage("Opened");
+          return;
+        }
+        const opened = await openScene();
+        if (!opened) return;
+        openDoc(opened);
+        if (opened.path) {
+          const entries = await addRecent(opened.path, opened.name).catch(() => null);
+          if (entries) setRecent(entries);
+        }
+        setMessage("Opened");
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : "Could not open that file.");
+      }
+    },
+    [ask, openDoc],
+  );
+
+  const exportPng = useCallback(async (): Promise<Blob> => {
+    return createPng(api());
+  }, [api]);
+
+  const handleExportPng = useCallback(async () => {
+    try {
+      const blob = await exportPng();
+      if (!isDesktop()) {
+        downloadBlob(blob, `${fileName}.png`);
+        return;
+      }
+      const path = await chooseExportPath(`${fileName}.png`, "png");
+      if (!path) return;
+      await writeBinaryFile(path, await blob.arrayBuffer());
+      setMessage("Exported PNG");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not export PNG.");
+    }
+  }, [exportPng, fileName]);
+
+  const handleExportSvg = useCallback(async () => {
+    try {
+      const svg = await createSvg(api());
+      if (!isDesktop()) {
+        downloadBlob(new Blob([svg], { type: "image/svg+xml" }), `${fileName}.svg`);
+        return;
+      }
+      const path = await chooseExportPath(`${fileName}.svg`, "svg");
+      if (!path) return;
+      await writeTextFile(path, svg);
+      setMessage("Exported SVG");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not export SVG.");
+    }
+  }, [api, fileName]);
+
+  const handleCopyImage = useCallback(async () => {
+    try {
+      const blob = await exportPng();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      setMessage("Copied image");
+    } catch {
+      setMessage("Could not copy the image.");
+    }
+  }, [exportPng]);
+
+  const handleImportLibrary = useCallback(async () => {
+    try {
+      const path = await chooseLibraryPath();
+      if (!path) return;
+      const items = await readLibraryFile(path);
+      await api().updateLibrary({
+        libraryItems: items,
+        merge: true,
+        openLibraryMenu: true,
+        prompt: false,
+      });
+      setMessage(`Imported ${items.length} library items`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not import that library.");
+    }
+  }, [api]);
+
+  const handleExportLibrary = useCallback(async () => {
+    try {
+      const items = libraryRef.current;
+      if (items.length === 0) {
+        setMessage("The library is empty.");
+        return;
+      }
+      const path = await chooseLibrarySavePath();
+      if (!path) return;
+      await writeLibraryFile(path, items);
+      setMessage("Exported library");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not export the library.");
+    }
+  }, []);
+
+  const requestExit = useCallback(async () => {
+    if (quitStarted.current) return;
+    const dirtyDocs = docsRef.current.filter((doc) =>
+      doc.id === activeIdRef.current ? liveDirty() : doc.dirty,
+    );
+    if (dirtyDocs.length > 0) {
+      if (promptOpen.current) return;
+      promptOpen.current = true;
+      let answer = "cancel";
+      try {
+        answer = await ask({
+          title: "Unsaved changes",
+          body:
+            dirtyDocs.length === 1
+              ? `Save changes to "${dirtyDocs[0].name}" before you exit?`
+              : `Save changes to ${dirtyDocs.length} drawings before you exit?`,
+          cancelId: "cancel",
+          actions: [
+            { id: "save", label: "Save", primary: true },
+            { id: "discard", label: "Don't save" },
+            { id: "cancel", label: "Cancel" },
+          ],
+        });
+      } finally {
+        promptOpen.current = false;
+      }
+      if (answer === "cancel") return;
+      if (answer === "save") {
+        for (const doc of dirtyDocs) {
+          if (doc.id !== activeIdRef.current) switchTo(doc.id);
+          const saved = await saveRef.current();
+          if (!saved) return;
+        }
+      }
+    }
+    quitStarted.current = true;
+    try {
+      await clearRecovery().catch(() => undefined);
+      await exitApp();
+    } finally {
+      quitStarted.current = false;
+    }
+  }, [ask, liveDirty, switchTo]);
+
+  const runAction = useCallback(
+    (action: MenuAction, recentPath?: string) => {
+      switch (action) {
+        case "new":
+          handleNew();
+          break;
+        case "open":
+          void handleOpen(recentPath);
+          break;
+        case "save":
+          void handleSave();
+          break;
+        case "save-as":
+          void handleSaveAs();
+          break;
+        case "export-png":
+          void handleExportPng();
+          break;
+        case "export-svg":
+          void handleExportSvg();
+          break;
+        case "copy-image":
+          void handleCopyImage();
+          break;
+        case "library-import":
+          void handleImportLibrary();
+          break;
+        case "library-export":
+          void handleExportLibrary();
+          break;
+        case "shortcuts":
+          void showInfo("Keyboard shortcuts", shortcutsText());
+          break;
+        case "about":
+          void showInfo(`About ${APP_NAME}`, aboutText());
+          break;
+        case "theme-system":
+          setTheme("system");
+          break;
+        case "theme-light":
+          setTheme("light");
+          break;
+        case "theme-dark":
+          setTheme("dark");
+          break;
+        case "recent-clear":
+          void clearRecent()
+            .then(() => setRecent([]))
+            .catch(() => undefined);
+          break;
+        case "quit":
+          void requestExit();
+          break;
+      }
+    },
+    [
+      handleCopyImage,
+      handleExportLibrary,
+      handleImportLibrary,
+      handleExportPng,
+      handleExportSvg,
+      handleNew,
+      handleOpen,
+      handleSave,
+      handleSaveAs,
+      requestExit,
+      showInfo,
+    ],
+  );
+
+  useEffect(() => {
+    void installMenu({ theme, recent }, runAction);
+  }, [theme, recent, runAction]);
+
+  useEffect(() => {
+    if (!isDesktop()) return;
+    setCloseHandler(requestExit);
+    return () => setCloseHandler(null);
+  }, [requestExit]);
+
+  // Drag and drop: open a dropped .excalidraw or .json scene in a tab.
+  useEffect(() => {
+    const onDragOver = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes("Files")) {
+        event.preventDefault();
+      }
+    };
+    const onDrop = (event: DragEvent) => {
+      const file = Array.from(event.dataTransfer?.files ?? []).find((entry) =>
+        /\.(excalidraw|json)$/i.test(entry.name),
+      );
+      if (!file) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void file
+        .text()
+        .then((text) => {
+          openDoc({ path: null, name: file.name, scene: parseScene(text) });
+          setMessage(`Opened ${file.name}`);
+        })
+        .catch((error) => {
+          setMessage(error instanceof Error ? error.message : "Could not open that file.");
+        });
+    };
+    window.addEventListener("dragover", onDragOver, true);
+    window.addEventListener("drop", onDrop, true);
+    return () => {
+      window.removeEventListener("dragover", onDragOver, true);
+      window.removeEventListener("drop", onDrop, true);
+    };
+  }, [openDoc]);
+
+  // Autosave: keep a recovery snapshot while there are unsaved changes.
+  useEffect(() => {
+    if (!isDesktop()) return;
+    let last = "";
+    const timer = window.setInterval(() => {
+      const instance = apiRef.current;
+      if (!instance) return;
+      try {
+        const elements = instance.getSceneElements();
+        if (getSceneVersion(elements) === savedVersionRef.current) return;
+        const doc = docsRef.current.find((entry) => entry.id === activeIdRef.current);
+        if (!doc) return;
+        const json = serializeAsJSON(
+          elements,
+          instance.getAppState(),
+          instance.getFiles(),
+          "local",
+        );
+        if (json === last) return;
+        last = json;
+        void writeRecovery({
+          path: doc.path,
+          name: doc.name,
+          savedAt: Date.now(),
+          scene: parseScene(json),
+        }).catch(() => undefined);
+      } catch {
+        // Try again on the next tick.
+      }
+    }, AUTOSAVE_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Crash recovery: offer the previous session's unsaved work once.
+  useEffect(() => {
+    if (!editorReady || recoveryChecked.current) return;
+    recoveryChecked.current = true;
+    if (!isDesktop()) return;
+    void (async () => {
+      try {
+        const record = await readRecovery();
+        if (!record) return;
+        const answer = await ask({
+          title: "Recover drawing?",
+          body: `ocawhiteboard closed before it saved "${record.name}". Recover the unsaved work?`,
+          cancelId: "discard",
+          actions: [
+            { id: "recover", label: "Recover", primary: true },
+            { id: "discard", label: "Discard" },
+          ],
+        });
+        if (answer !== "recover") {
+          await clearRecovery();
+          return;
+        }
+        const instance = apiRef.current;
+        if (!instance) return;
+        const json = JSON.stringify(record.scene);
+        loadScene(json);
+        // Recovered work has no file on disk, so it stays dirty until saved.
+        savedVersionRef.current = -1;
+        baselineUntil.current = 0;
+        setDoc(activeIdRef.current, {
+          path: record.path,
+          name: record.name,
+          snapshot: json,
+          dirty: true,
+        });
+        setMessage("Recovered unsaved changes");
+      } catch {
+        // A broken recovery file must not block startup.
+      }
+    })();
+  }, [ask, editorReady, loadScene, setDoc]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const mod = event.ctrlKey || event.metaKey;
+      if (!mod) return;
+      const key = event.key.toLowerCase();
+      if (key === "s") {
+        event.preventDefault();
+        void (event.shiftKey ? handleSaveAs() : handleSave());
+      } else if (key === "o" && !event.shiftKey) {
+        event.preventDefault();
+        void handleOpen();
+      } else if (key === "n" && !event.shiftKey) {
+        event.preventDefault();
+        handleNew();
+      } else if (key === "c" && event.shiftKey) {
+        event.preventDefault();
+        void handleCopyImage();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleCopyImage, handleNew, handleOpen, handleSave, handleSaveAs]);
+
+  return (
+    <div className="app">
+      <TitleBar
+        fileName={fileName}
+        filePath={filePath}
+        dirty={dirty}
+        onClose={() => void requestExit()}
+      />
+
+      <Tabs
+        tabs={docs.map((doc) => ({ id: doc.id, name: doc.name, dirty: doc.dirty }))}
+        activeId={activeId}
+        onSelect={switchTo}
+        onClose={(id) => void closeTab(id)}
+        onNew={handleNew}
+      />
+
+      <header className="toolbar">
+        <nav className="actions">
+          <button type="button" onClick={() => void handleOpen()}>
+            Open
+          </button>
+          <button type="button" onClick={() => setRecentOpen(true)}>
+            Recent
+          </button>
+          <button type="button" onClick={() => void handleSave()}>
+            Save
+          </button>
+          <button type="button" onClick={() => void handleSaveAs()}>
+            Save as
+          </button>
+          <span className="divider" />
+          <button type="button" onClick={() => void handleExportPng()}>
+            PNG
+          </button>
+          <button type="button" onClick={() => void handleExportSvg()}>
+            SVG
+          </button>
+        </nav>
+      </header>
+
+      <main className="canvas">
+        <Excalidraw
+          theme={resolvedTheme}
+          excalidrawAPI={(instance) => {
+            apiRef.current = instance;
+            if (instance) setEditorReady(true);
+          }}
+          onLibraryChange={(items) => {
+            libraryRef.current = items as LibraryItem[];
+          }}
+          onChange={(elements) => {
+            if (Date.now() < baselineUntil.current) {
+              return;
+            }
+            const isDirty = getSceneVersion(elements) !== savedVersionRef.current;
+            const current = docsRef.current.find((doc) => doc.id === activeIdRef.current);
+            if (current && current.dirty !== isDirty) {
+              setDoc(activeIdRef.current, { dirty: isDirty });
+            }
+          }}
+          UIOptions={{
+            canvasActions: {
+              loadScene: false,
+              saveToActiveFile: false,
+              export: false,
+              saveAsImage: false,
+              clearCanvas: false,
+              toggleTheme: false,
+              changeViewBackgroundColor: true,
+            },
+          }}
+        />
+      </main>
+
+      {recentOpen ? (
+        <RecentPanel
+          entries={recent}
+          onOpen={(path) => {
+            setRecentOpen(false);
+            void handleOpen(path);
+          }}
+          onRemove={(path) => {
+            forgetThumbnail(path);
+            void removeRecent(path)
+              .then(setRecent)
+              .catch(() => undefined);
+          }}
+          onClose={() => setRecentOpen(false)}
+        />
+      ) : null}
+      {dialog ? <Dialog request={dialog} onClose={closeDialog} /> : null}
+      {message ? <div className="toast">{message}</div> : null}
+    </div>
+  );
+}

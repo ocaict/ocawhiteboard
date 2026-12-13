@@ -1,0 +1,96 @@
+# ocawhiteboard
+
+Offline-first desktop whiteboard built with [Neutralinojs](https://neutralino.js.org/) and the MIT-licensed [Excalidraw](https://github.com/excalidraw/excalidraw) editor.
+
+## Requirements
+
+- Node.js 20+
+- Windows: WebView2 runtime (preinstalled on Windows 11)
+- Linux: WebKitGTK; macOS: WKWebView (built in)
+
+## Setup
+
+```bash
+npm install
+npx neu update   # downloads the Neutralino runtime + client library
+```
+
+## Run
+
+```bash
+npm run desktop  # build the frontend, then launch the native window
+```
+
+`npm run dev` serves the UI in a browser, where file actions fall back to upload/download (useful for quick UI work).
+
+## Package
+
+```bash
+npm run package  # emits dist/ocawhiteboard/ with one binary per platform
+```
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/App.tsx` | Editor shell: toolbar, dirty state, open/save/export, recovery |
+| `src/desktop/files.ts` | Native open/save dialogs and file I/O (browser fallback included) |
+| `src/desktop/export.ts` | PNG/SVG generation through the Excalidraw API |
+| `src/desktop/env.ts` | Neutralino detection, init, window title |
+| `src/desktop/menu.ts` | Native File/View/Help menu and the actions it sends |
+| `src/desktop/session.ts` | Data folder, autosave snapshots, recent-file list |
+| `src/desktop/close.ts` | Window-close event and app exit |
+| `src/desktop/dialogs.ts` | Text for the About and shortcut dialogs |
+| `src/desktop/library.ts` | Library file read/write through the native dialogs |
+| `src/desktop/thumbs.ts` | Small SVG previews of recent drawings |
+| `.github/workflows/build.yml` | GitHub Actions build check |
+| `src/ui/TitleBar.tsx` | Custom title bar: app name, file name, window buttons, drag area |
+| `src/ui/Tabs.tsx` | Row of open drawings: switch, close, new |
+| `src/ui/RecentPanel.tsx` | Recent drawings with thumbnails |
+| `src/ui/Dialog.tsx` | In-app dialog used for prompts |
+| `scripts/sync-excalidraw-assets.mjs` | Vendors Excalidraw fonts/locales into `public/assets` |
+| `neutralino.config.json` | Native allow-list, window mode, resource paths |
+
+## Desktop behaviour
+
+- **Local data folder:** recovery and recent-file data live in `<user data folder>/ocawhiteboard` (`%APPDATA%\ocawhiteboard` on Windows). The install folder stays read-only.
+- **Autosave:** while a drawing has unsaved changes, a snapshot is written every 5 seconds. It is removed after a save or a clean exit.
+- **Crash recovery:** if a snapshot exists at start-up, the app asks whether to recover it.
+- **Tabs:** each drawing opens in its own tab. Click a tab to switch, × or middle-click to close it, and + (or New) to add one. A dirty tab shows a dot; closing it asks to save first. Switching tabs keeps the scene, scroll position, and files in memory.
+- **Unsaved changes:** closing the window, or closing a dirty tab, asks to save first. When you exit with more than one unsaved drawing, all of them are saved in turn.
+- **Recent files:** the File menu lists up to 8 recent drawings. A missing file asks to be removed from the list.
+- **Recent drawings view:** the Recent button on the toolbar shows a grid of up to 8 recent drawings with small previews. Click one to open it, or click its × to remove it from the list. A missing file shows "No preview".
+- **Drag and drop:** drop a `.excalidraw` or `.json` scene on the window to open it in a tab. The dropped copy has no file path, so the first save asks for a location.
+- **Library:** the File menu has Import library and Export library. Import reads a `.excalidrawlib` (or `.json`) file and adds its items to the library panel. Export writes the current library to a `.excalidrawlib` file.
+- **Window:** the native title bar is off (`borderless`). The app draws its own bar with the name, file name, and Minimize/Maximize/Close buttons. Drag the bar to move the window; double-click it to maximize. Because the frame is borderless, the window edges do not resize it.
+- **Menu:** the native menu has File, View (theme) and Help (shortcuts, About). Shortcuts are handled in JavaScript because Neutralino does not register Windows/Linux accelerators.
+
+Drawings are plain `.excalidraw` JSON with images embedded, so files stay portable to excalidraw.com and other Excalidraw tools.
+
+## Offline guarantees
+
+- `window.EXCALIDRAW_ASSET_PATH` points at bundled `/assets/`, so fonts and locales load from disk.
+- Fonts, locales, and editor assets are copied from the installed package at build time.
+- Collaboration, share links, and AI features (which need a server) are not wired up. A Phase 0 check confirmed the app issues no requests outside its own local origin.
+
+## From GitHub
+
+```bash
+git clone <repository URL>
+cd ocawhiteboard
+npm install
+npx neu update   # downloads the Neutralino runtime + client library
+npm run desktop
+```
+
+The `bin/`, `resources/` and `public/assets/` folders are build output and are not committed. `npx neu update` fetches the runtime and `neutralino.js` again.
+
+`.github/workflows/build.yml` runs `npm ci` and `npm run build` on every push and pull request to `main`.
+
+## License
+
+MIT. See `LICENSE`. The bundled Excalidraw editor is MIT too, and its notice stays with it.
+
+## Not built yet
+
+Mermaid paste, auto-update, file associations, and installers or CI. See `PLAN.md`.

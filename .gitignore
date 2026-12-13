@@ -1,0 +1,12 @@
+node_modules/
+bin/
+resources/
+public/assets/
+dist/
+*.log
+.DS_Store
+.tmp/
+.tmp-*
+*.local
+.env
+.env.*

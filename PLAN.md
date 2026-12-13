@@ -1,0 +1,106 @@
+# ocawhiteboard — offline Excalidraw-based whiteboard for the desktop
+
+Working title: **ocawhiteboard**. Status: planning approved; Phase 0 done, Phase 1 core done, Phase 2 started.
+
+## Decisions
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Editor | Embed `@excalidraw/excalidraw` (MIT) in a Vite + React app | Full editor feature set, offline, maintained upstream; reimplementing it would take months |
+| Desktop shell | Neutralinojs 6.x (system webview) | ~4 MB binary, no Node runtime, native menus since v6.1, filesystem + clipboard + dialogs + updater APIs |
+| Build | Vite → `resources/` | Produces a plain static bundle the Neutralino server can host |
+| Platforms | Windows first, then macOS/Linux | Fastest path to a usable build; webview differences need per-platform testing |
+| Document format | `.excalidraw` JSON only | Open format, images embedded as data URLs, interoperable with excalidraw.com |
+| Collaboration | Out of scope for v1 | Requires a websocket server; conflicts with the offline-first goal |
+| Branding | Own name/icon, keep MIT license notice | MIT requires attribution; avoid implying an official Excalidraw build |
+
+## Feature inventory (source of truth for parity)
+
+### Included offline via the npm package
+
+- Infinite canvas, zoom/pan, minimap, grid, canvas background color, zen mode, light/dark/system theme
+- Tools: selection, rectangle, diamond, ellipse, arrow, line, free draw, text, image, eraser, frame, web embed, laser pointer, hand, sticky notes
+- Properties: stroke/background color, fill styles (hachure, cross-hatch, solid, zigzag), stroke width, stroke style, sloppiness, edge rounding, opacity, arrow styles (sharp/curved/elbow), arrow binding and labels, fonts (hand-drawn/normal/code), font size, text alignment, layers, group, lock, align, distribute, flip, duplicate
+- Flowchart-from-keyboard (Ctrl/Cmd+Arrow), element linking, Mermaid → editable shapes, spreadsheet paste → charts
+- Images: insert, crop, resize; shape library with add/import/export
+- Files: `.excalidraw` JSON save/load, PNG export (scale, transparent background), SVG export, clipboard copy, drag-drop open
+- Command palette, in-scene text search, keyboard shortcut reference, i18n, touch/stylus support
+
+### Excalidraw.com app only (needs a server — excluded)
+
+- Real-time collaboration and end-to-end encrypted rooms, shareable read-only links, PWA install
+
+### Excalidraw+ cloud only (excluded)
+
+- Cloud scenes/collections, team workspaces, comments/voice/screenshare, PDF/PPTX presentation export, AI text-to-diagram and wireframe-to-code, MCP/REST API, SSO/audit
+
+## Architecture
+
+```
+Neutralinojs binary (window, native menu, dialogs, FS, clipboard, updater)
+└── resources/  (Vite build output, served from 127.0.0.1)
+    ├── index.html, assets/*.js|css
+    ├── assets/fonts/**           self-hosted Excalifont / Nunito / Cascadia
+    ├── js/neutralino.js          Neutralino client library
+    └── app
+        ├── App.tsx               Excalidraw + small app chrome (file name, actions)
+        └── desktop/              bridge layer
+            ├── env.ts            isNeutralino detection + browser fallback
+            ├── files.ts          open/save/recent, path handling, validation
+            ├── export.ts         PNG/SVG via exportToBlob/exportToSvg
+            └── menu.ts           native main menu → editor commands
+```
+
+- `window.EXCALIDRAW_ASSET_PATH` points at the local `assets/` directory so fonts never hit a CDN.
+- No network calls at runtime: no collab, no AI, no share links, locales bundled locally. Verify with a CSP/network check.
+- Filesystem access follows the user's dialog choices; validate `.excalidraw` extension and JSON shape before writing.
+- Autosave lives in a per-user data directory (`%APPDATA%` / `Application Support` / `$XDG_DATA_HOME`), not in the install path, because installed app directories are read-only.
+
+## Phases
+
+### Phase 0 — feasibility spike (done)
+
+- Vite + React + Excalidraw renders inside a Neutralino window
+- Local fonts/assets, zero external requests
+- Minimal Open / Save / Save As / Export PNG wired through the Neutralino APIs
+- Confirm the app builds with `neu build` and launches
+
+Verified over WebView2 remote debugging: editor canvas and toolbar render, 234 fonts loaded from disk, no resource loads outside `127.0.0.1`, filesystem write/read round-trip succeeds, dialog/export APIs present, and `neu build` emits binaries for all platforms. Native dialogs and drag-drop still need a manual click-through.
+
+### Phase 1 — MVP (core done)
+
+- [x] Native File / View / Help menu; shortcuts shown in the menu and handled in JS
+- [x] Dirty-state window title and toolbar dot, based on the Excalidraw scene version
+- [x] Unsaved-changes prompt on close, New and Open (Save / Don't save / Cancel)
+- [x] Autosave every 5 s while dirty, to the per-user data folder
+- [x] Crash recovery prompt at start-up; snapshot removed after save or clean exit
+- [x] Recent files (8 max) in the File menu, with missing-file removal
+- [x] PNG / SVG export, Copy as image, theme choice (System / Light / Dark), About and shortcut dialogs
+- [ ] Windows installer/packaging plus CI build
+
+Prompts use an in-app dialog, not `os.showMessageBox`: the native message box closed by itself on WebView2 when tested. Native open/save dialogs are still used for files and need a manual click-through.
+
+### Phase 2 — parity polish
+
+- [x] Multi-document tabs: switch, close (with a save prompt), New opens a tab
+- [x] Drag-drop open: drop a `.excalidraw` / `.json` scene to open it in a tab
+- [ ] Image insert/crop flow check on WebView2
+- [x] Library import/export through the native file dialogs
+- [ ] Mermaid paste
+- [x] Recent-file thumbnails
+- [ ] Command palette audit
+
+### Phase 3 — distribution
+
+- Auto-update manifest via `updater`, file associations / single-instance open
+- macOS signing + notarization, Linux packaging (WebKitGTK dependency), optional frame-based presentation mode
+
+## Risks
+
+1. **Webview divergence** — clipboard image writes, drag-drop, IME, stylus behaviour differ across WebView2 / WebKitGTK / WKWebView. Test on each target.
+2. **Native menu accelerators** — `window.setMainMenu` provides menus but not shortcuts; app-level shortcuts must be handled in JS alongside Excalidraw's own.
+3. **File associations / double-click open** — not confirmed as declarative config; may need a spike or an extension.
+4. **Writable data directory** — must be resolved at runtime, not under the install path.
+5. **Asset paths** — a wrong `EXCALIDRAW_ASSET_PATH` silently falls back to a CDN and breaks offline mode.
+6. **Upstream drift** — pin the Excalidraw version; asset layout and exported helpers change between minors.
+7. **Licensing/branding** — keep the MIT notice; ship under our own name and icon.
