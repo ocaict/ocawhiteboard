@@ -43,7 +43,6 @@ npm run package  # emits dist/ocawhiteboard/ with one binary per platform
 | `src/desktop/dialogs.ts` | Text for the About and shortcut dialogs |
 | `src/desktop/library.ts` | Library file read/write through the native dialogs |
 | `src/desktop/thumbs.ts` | Small SVG previews of recent drawings |
-| `.github/workflows/build.yml` | GitHub Actions build check |
 | `src/ui/TitleBar.tsx` | Custom title bar: app name, file name, window buttons, drag area |
 | `src/ui/Tabs.tsx` | Row of open drawings: switch, close, new |
 | `src/ui/RecentPanel.tsx` | Recent drawings with thumbnails |
@@ -85,7 +84,7 @@ npm run desktop
 
 The `bin/`, `resources/` and `public/assets/` folders are build output and are not committed. `npx neu update` fetches the runtime and `neutralino.js` again.
 
-`.github/workflows/build.yml` runs `npm ci` and `npm run build` on every push and pull request to `main`.
+A CI workflow is written but not in the repository yet: the GitHub token used for the push has no `workflow` scope. Add that scope, then commit `.github/workflows/build.yml`. It runs `npm ci` and `npm run build` on every push and pull request to `main`.
 
 ## License
 
