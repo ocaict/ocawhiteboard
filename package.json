@@ -11,7 +11,8 @@
     "build": "npm run assets && tsc --noEmit && vite build",
     "preview": "vite preview",
     "desktop": "npm run build && neu run",
-    "package": "npm run build && neu build"
+    "package": "npm run build && neu build",
+    "installer": "npm run package && neu builder nsis"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",

@@ -78,7 +78,9 @@ Verified over WebView2 remote debugging: editor canvas and toolbar render, 234 f
 - [x] Recent files (8 max) in the File menu, with missing-file removal
 - [x] PNG / SVG export, Copy as image, theme choice (System / Light / Dark), About and shortcut dialogs
 - [ ] CI build check on GitHub Actions (workflow file written; the GitHub token needs the `workflow` scope before it can be pushed)
-- [ ] Windows installer/packaging (release workflow)
+- [x] Windows packaging: `npm run package` writes `dist/ocawhiteboard/` with the exe, the other platform binaries and `resources.neu`
+- [x] Windows installer: `npm run installer` runs the Neutralinojs builder and writes `dist/installer/ocawhiteboard-setup.exe` (48.9 MB; needs NSIS on `PATH`). A test install to `C:\Program Files\ocawhiteboard` worked: the app started, and it made a desktop shortcut, a Start menu shortcut and an entry in Apps & features. The setup has no version text in its Properties yet.
+- [ ] Release workflow that attaches the setup file to a GitHub release
 
 Prompts use an in-app dialog, not `os.showMessageBox`: the native message box closed by itself on WebView2 when tested. Native open/save dialogs are still used for files, and they work when checked by hand: library export wrote a v2 library file, library import read it back, and Save in the exit prompt wrote one file per dirty tab.
 

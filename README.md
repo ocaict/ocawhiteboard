@@ -26,7 +26,15 @@ npm run desktop  # build the frontend, then launch the native window
 ## Package
 
 ```bash
-npm run package  # emits dist/ocawhiteboard/ with one binary per platform
+npm run package    # emits dist/ocawhiteboard/ with one binary per platform
+npm run installer  # package, then build dist/installer/ocawhiteboard-setup.exe
+```
+
+The installer uses NSIS. Install NSIS 3 from <https://nsis.sourceforge.io/Download> and put `makensis` on your `PATH`, or add its folder for the run:
+
+```bash
+export PATH="/c/Program Files (x86)/NSIS:$PATH"
+npm run installer
 ```
 
 The app icon lives in `public/icons/appIcon.svg`. After an edit, run `npm run icons` to redraw `appIcon.png` (256 px), `window.png` (64 px) and `appIcon.ico`. The build copies them to `resources/icons/`, where the window and the binary read them. Keep the window icon at 64 px: a larger one draws cropped in the Windows taskbar.
