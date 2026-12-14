@@ -1,0 +1,38 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check and build
+        run: npm run build
+
+      - name: Build NSIS installer
+        run: neu builder nsis
+
+      - name: Create GitHub release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          RELEASE_NAME="ocawhiteboard v$VERSION"
+          gh release create "v$VERSION" \
+            --title "$RELEASE_NAME" \
+            --notes "Auto-generated release for ocawhiteboard" \
+            dist/installer/ocawhiteboard-setup.exe
