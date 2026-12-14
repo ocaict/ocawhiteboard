@@ -1,6 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/neutralinojs/neutralinojs/main/schemas/neutralino.config.schema.json",
   "applicationId": "dev.ocawhiteboard.app",
+  "applicationIcon": "resources/icons/appIcon.png",
   "version": "0.1.0",
   "defaultMode": "window",
   "port": 0,
@@ -38,6 +39,7 @@
   "modes": {
     "window": {
       "title": "ocawhiteboard",
+      "icon": "/resources/icons/window.png",
       "width": 1280,
       "height": 800,
       "minWidth": 900,

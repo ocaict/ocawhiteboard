@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "assets": "node scripts/sync-excalidraw-assets.mjs",
+    "icons": "node scripts/make-icons.mjs",
     "dev": "npm run assets && vite",
     "build": "npm run assets && tsc --noEmit && vite build",
     "preview": "vite preview",

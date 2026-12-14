@@ -13,6 +13,7 @@ Working title: **ocawhiteboard**. Status: planning approved; Phase 0 done, Phase
 | Document format | `.owb` JSON only, `type: "owb"` (library: `.owblib`, `type: "owblib"`) | Own name and extension, open JSON inside, images embedded as data URLs |
 | Collaboration | Out of scope for v1 | Requires a websocket server; conflicts with the offline-first goal |
 | Branding | Own name/icon, keep MIT license notice | MIT requires attribution; avoid implying an official Excalidraw build |
+| App icon | White board with an amber stroke on a dark rounded square | Stays clear at 16 px; source is `public/icons/appIcon.svg` |
 
 ## Feature inventory (source of truth for parity)
 

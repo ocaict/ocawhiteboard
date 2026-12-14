@@ -66,6 +66,7 @@ export function TitleBar({ fileName, filePath, dirty, menu, onClose }: Props) {
         void toggleMaximize();
       }}
     >
+      <img className="brand-icon" src="/icons/appIcon.svg" alt="" draggable={false} />
       <span className="brand">ocawhiteboard</span>
       <div className="titlebar-menu" ref={menuRef}>
         {menu}
