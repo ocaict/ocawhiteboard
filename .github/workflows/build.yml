@@ -25,7 +25,10 @@ jobs:
 
       - name: Build NSIS installer
         run: neu builder nsis
-
+      - name: Build Debian package (deb)
+        run: neu builder deb --x64
+      - name: Build AppImage package
+        run: neu builder appimage --x64
       - name: Create GitHub release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -35,4 +38,4 @@ jobs:
           gh release create "v$VERSION" \
             --title "$RELEASE_NAME" \
             --notes "Auto-generated release for ocawhiteboard" \
-            dist/installer/ocawhiteboard-setup.exe
+            dist/installer/ocawhiteboard-setup.exe dist/debian/*.deb dist/linux/*.AppImage

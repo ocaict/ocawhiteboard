@@ -12,7 +12,9 @@
     "preview": "vite preview",
     "desktop": "npm run build && neu run",
     "package": "npm run build && neu build",
-    "installer": "npm run package && neu builder nsis"
+    "installer": "npm run package && neu builder nsis",
+    "linux-deb": "npm run package && neu builder deb --x64",
+    "linux-appimage": "npm run package && neu builder appimage --x64"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
