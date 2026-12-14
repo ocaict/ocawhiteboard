@@ -10,7 +10,7 @@ Working title: **ocawhiteboard**. Status: planning approved; Phase 0 done, Phase
 | Desktop shell | Neutralinojs 6.x (system webview) | ~4 MB binary, no Node runtime, native menus since v6.1, filesystem + clipboard + dialogs + updater APIs |
 | Build | Vite → `resources/` | Produces a plain static bundle the Neutralino server can host |
 | Platforms | Windows first, then macOS/Linux | Fastest path to a usable build; webview differences need per-platform testing |
-| Document format | `.excalidraw` JSON only | Open format, images embedded as data URLs, interoperable with excalidraw.com |
+| Document format | `.owb` JSON only, `type: "owb"` (library: `.owblib`, `type: "owblib"`) | Own name and extension, open JSON inside, images embedded as data URLs |
 | Collaboration | Out of scope for v1 | Requires a websocket server; conflicts with the offline-first goal |
 | Branding | Own name/icon, keep MIT license notice | MIT requires attribution; avoid implying an official Excalidraw build |
 
@@ -23,7 +23,7 @@ Working title: **ocawhiteboard**. Status: planning approved; Phase 0 done, Phase
 - Properties: stroke/background color, fill styles (hachure, cross-hatch, solid, zigzag), stroke width, stroke style, sloppiness, edge rounding, opacity, arrow styles (sharp/curved/elbow), arrow binding and labels, fonts (hand-drawn/normal/code), font size, text alignment, layers, group, lock, align, distribute, flip, duplicate
 - Flowchart-from-keyboard (Ctrl/Cmd+Arrow), element linking, Mermaid → editable shapes, spreadsheet paste → charts
 - Images: insert, crop, resize; shape library with add/import/export
-- Files: `.excalidraw` JSON save/load, PNG export (scale, transparent background), SVG export, clipboard copy, drag-drop open
+- Files: `.owb` JSON save/load, PNG export (scale, transparent background), SVG export, clipboard copy, drag-drop open
 - Command palette, in-scene text search, keyboard shortcut reference, i18n, touch/stylus support
 
 ### Excalidraw.com app only (needs a server — excluded)
@@ -53,7 +53,7 @@ Neutralinojs binary (window, native menu, dialogs, FS, clipboard, updater)
 
 - `window.EXCALIDRAW_ASSET_PATH` points at the local `assets/` directory so fonts never hit a CDN.
 - No network calls at runtime: no collab, no AI, no share links, locales bundled locally. Verify with a CSP/network check.
-- Filesystem access follows the user's dialog choices; validate `.excalidraw` extension and JSON shape before writing.
+- Filesystem access follows the user's dialog choices; validate `.owb` extension and JSON shape before writing.
 - Autosave lives in a per-user data directory (`%APPDATA%` / `Application Support` / `$XDG_DATA_HOME`), not in the install path, because installed app directories are read-only.
 
 ## Phases
@@ -84,7 +84,7 @@ Prompts use an in-app dialog, not `os.showMessageBox`: the native message box cl
 ### Phase 2 — parity polish
 
 - [x] Multi-document tabs: switch, close (with a save prompt), New opens a tab
-- [x] Drag-drop open: drop a `.excalidraw` / `.json` scene to open it in a tab
+- [x] Drag-drop open: drop a `.owb` drawing to open it in a tab
 - [x] Image insert/crop flow check on WebView2
 - [x] Library import/export through the native file dialogs
 - [x] Mermaid paste

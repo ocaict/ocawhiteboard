@@ -1,6 +1,6 @@
 # ocawhiteboard
 
-Offline-first desktop whiteboard built with [Neutralinojs](https://neutralino.js.org/) and the MIT-licensed [Excalidraw](https://github.com/excalidraw/excalidraw) editor.
+Offline-first desktop whiteboard built with [Neutralinojs](https://neutralino.js.org/).
 
 ## Requirements
 
@@ -35,7 +35,7 @@ npm run package  # emits dist/ocawhiteboard/ with one binary per platform
 | --- | --- |
 | `src/App.tsx` | Editor shell: toolbar, dirty state, open/save/export, recovery |
 | `src/desktop/files.ts` | Native open/save dialogs and file I/O (browser fallback included) |
-| `src/desktop/export.ts` | PNG/SVG generation through the Excalidraw API |
+| `src/desktop/export.ts` | PNG/SVG generation through the editor API |
 | `src/desktop/env.ts` | Neutralino detection, init, window title |
 | `src/desktop/menu.ts` | Native File/View/Help menu and the actions it sends |
 | `src/desktop/session.ts` | Data folder, autosave snapshots, recent-file list |
@@ -47,7 +47,7 @@ npm run package  # emits dist/ocawhiteboard/ with one binary per platform
 | `src/ui/Tabs.tsx` | Row of open drawings: switch, close, new |
 | `src/ui/RecentPanel.tsx` | Recent drawings with thumbnails |
 | `src/ui/Dialog.tsx` | In-app dialog used for prompts |
-| `scripts/sync-excalidraw-assets.mjs` | Vendors Excalidraw fonts/locales into `public/assets` |
+| `scripts/sync-excalidraw-assets.mjs` | Vendors the editor fonts/locales into `public/assets` |
 | `neutralino.config.json` | Native allow-list, window mode, resource paths |
 
 ## Desktop behaviour
@@ -59,12 +59,12 @@ npm run package  # emits dist/ocawhiteboard/ with one binary per platform
 - **Unsaved changes:** closing the window, or closing a dirty tab, asks to save first. When you exit with more than one unsaved drawing, all of them are saved in turn.
 - **Recent files:** the File menu lists up to 8 recent drawings. A missing file asks to be removed from the list.
 - **Recent drawings view:** the Recent button on the toolbar shows a grid of up to 8 recent drawings with small previews. Click one to open it, or click its × to remove it from the list. A missing file shows "No preview".
-- **Drag and drop:** drop a `.excalidraw` or `.json` scene on the window to open it in a tab. The dropped copy has no file path, so the first save asks for a location.
-- **Library:** the File menu has Import library and Export library. Import reads a `.excalidrawlib` (or `.json`) file and adds its items to the library panel. Export writes the current library to a `.excalidrawlib` file.
+- **Drag and drop:** drop a `.owb` drawing on the window to open it in a tab. The dropped copy has no file path, so the first save asks for a location.
+- **Library:** the File menu has Import library and Export library. Import reads a `.owblib` file and adds its items to the library panel. Export writes the current library to a `.owblib` file.
 - **Window:** the native title bar is off (`borderless`). The app draws its own bar with the name, file name, and Minimize/Maximize/Close buttons. Drag the bar to move the window; double-click it to maximize. Because the frame is borderless, the window edges do not resize it.
 - **Menu:** the native menu has File, View (theme) and Help (shortcuts, About). Shortcuts are handled in JavaScript because Neutralino does not register Windows/Linux accelerators.
 
-Drawings are plain `.excalidraw` JSON with images embedded, so files stay portable to excalidraw.com and other Excalidraw tools.
+Drawings are plain JSON with images embedded, saved as `.owb` files. The scene has the usual open shape, but its `type` is `owb`, so other drawing tools may refuse the file. Library files use `.owblib` and the `type` `owblib`.
 
 ## Offline guarantees
 
@@ -88,7 +88,7 @@ A CI workflow is written but not in the repository yet: the GitHub token used fo
 
 ## License
 
-MIT. See `LICENSE`. The bundled Excalidraw editor is MIT too, and its notice stays with it.
+MIT. See `LICENSE`, which also holds the notice for the bundled editor and other third-party parts.
 
 ## Not built yet
 

@@ -16,6 +16,7 @@ import {
   openSceneAt,
   parseScene,
   saveScene,
+  sceneFileText,
   withExtension,
   writeBinaryFile,
   writeTextFile,
@@ -49,7 +50,7 @@ const UNTITLED = "Untitled";
 const APP_NAME = "ocawhiteboard";
 const THEME_KEY = "ocawhiteboard.theme";
 const AUTOSAVE_MS = 5000;
-/** Ignore editor changes right after a scene load while Excalidraw settles. */
+/** Ignore editor changes right after a scene load while the editor settles. */
 const BASELINE_MS = 600;
 
 /** One open document. `snapshot` is the serialized scene kept while it is inactive. */
@@ -199,11 +200,13 @@ export default function App() {
 
   const sceneJson = useCallback((): string => {
     const instance = api();
-    return serializeAsJSON(
-      instance.getSceneElements(),
-      instance.getAppState(),
-      instance.getFiles(),
-      "local",
+    return sceneFileText(
+      serializeAsJSON(
+        instance.getSceneElements(),
+        instance.getAppState(),
+        instance.getFiles(),
+        "local",
+      ),
     );
   }, [api]);
 
@@ -244,7 +247,9 @@ export default function App() {
       doc.id === id
         ? {
             ...doc,
-            snapshot: serializeAsJSON(elements, instance.getAppState(), instance.getFiles(), "local"),
+            snapshot: sceneFileText(
+              serializeAsJSON(elements, instance.getAppState(), instance.getFiles(), "local"),
+            ),
             dirty: version !== savedVersionRef.current,
           }
         : doc,
@@ -345,7 +350,7 @@ export default function App() {
   const handleSaveAs = useCallback(async (): Promise<boolean> => {
     const doc = docsRef.current.find((entry) => entry.id === activeIdRef.current);
     if (!doc) return false;
-    const suggested = withExtension(doc.name === UNTITLED ? "drawing" : doc.name, "excalidraw");
+    const suggested = withExtension(doc.name === UNTITLED ? "drawing" : doc.name, "owb");
     try {
       const json = sceneJson();
       if (!isDesktop()) {
@@ -357,7 +362,7 @@ export default function App() {
       }
       const path = await chooseSavePath(suggested);
       if (!path) return false;
-      const target = withExtension(path, "excalidraw");
+      const target = withExtension(path, "owb");
       await saveScene(target, json);
       setDoc(doc.id, { path: target, name: fileNameOf(target) });
       markSaved();
@@ -706,7 +711,7 @@ export default function App() {
     return () => setCloseHandler(null);
   }, [requestExit]);
 
-  // Drag and drop: open a dropped .excalidraw or .json scene in a tab.
+  // Drag and drop: open a dropped drawing file (.owb) in a tab.
   useEffect(() => {
     const onDragOver = (event: DragEvent) => {
       if (event.dataTransfer?.types.includes("Files")) {
@@ -715,7 +720,7 @@ export default function App() {
     };
     const onDrop = (event: DragEvent) => {
       const file = Array.from(event.dataTransfer?.files ?? []).find((entry) =>
-        /\.(excalidraw|json)$/i.test(entry.name),
+        /\.owb$/i.test(entry.name),
       );
       if (!file) return;
       event.preventDefault();
@@ -750,11 +755,8 @@ export default function App() {
         if (getSceneVersion(elements) === savedVersionRef.current) return;
         const doc = docsRef.current.find((entry) => entry.id === activeIdRef.current);
         if (!doc) return;
-        const json = serializeAsJSON(
-          elements,
-          instance.getAppState(),
-          instance.getFiles(),
-          "local",
+        const json = sceneFileText(
+          serializeAsJSON(elements, instance.getAppState(), instance.getFiles(), "local"),
         );
         if (json === last) return;
         last = json;

@@ -8,7 +8,7 @@ export function shortcutsText(): string {
     "Save as: Ctrl+Shift+S",
     "Copy as image: Ctrl+Shift+C",
     "",
-    "The editor also supports the usual Excalidraw shortcuts.",
+    "The editor also supports its own shortcuts.",
   ].join("\n");
 }
 
@@ -17,7 +17,7 @@ export function aboutText(): string {
     `ocawhiteboard ${APP_VERSION}`,
     "An offline whiteboard for the desktop.",
     "",
-    "Built with Neutralinojs and the Excalidraw editor.",
-    "Excalidraw is MIT licensed, copyright Excalidraw contributors.",
+    "Built with Neutralinojs and open-source parts.",
+    "See LICENSE for the third-party notices.",
   ].join("\n");
 }

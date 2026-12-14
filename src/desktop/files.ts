@@ -2,11 +2,11 @@ import type { ImportedDataState } from "@excalidraw/excalidraw/data/types";
 import { isDesktop, nl } from "./env";
 
 export type SceneFile = ImportedDataState & {
-  type: "excalidraw";
+  type: "owb";
   elements: NonNullable<ImportedDataState["elements"]>;
 };
 
-const FILTERS = [{ name: "Excalidraw scene", extensions: ["excalidraw", "json"] }];
+const FILTERS = [{ name: "ocawhiteboard drawing", extensions: ["owb"] }];
 
 export function fileNameOf(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
@@ -21,12 +21,19 @@ export function parseScene(text: string): SceneFile {
   if (
     typeof parsed !== "object" ||
     parsed === null ||
-    (parsed as SceneFile).type !== "excalidraw" ||
+    (parsed as SceneFile).type !== "owb" ||
     !Array.isArray((parsed as SceneFile).elements)
   ) {
-    throw new Error("This file is not a valid Excalidraw scene.");
+    throw new Error("This file is not a valid ocawhiteboard drawing.");
   }
   return parsed as SceneFile;
+}
+
+/** Mark a serialized scene as an ocawhiteboard drawing before it goes to disk. */
+export function sceneFileText(json: string): string {
+  const scene = JSON.parse(json) as Record<string, unknown>;
+  scene.type = "owb";
+  return JSON.stringify(scene);
 }
 
 export type OpenedScene = { path: string | null; name: string; scene: SceneFile };
@@ -98,7 +105,7 @@ function openSceneInBrowser(): Promise<OpenedScene | null> {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".excalidraw,.json";
+    input.accept = ".owb";
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) {
