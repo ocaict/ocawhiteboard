@@ -79,7 +79,7 @@ Verified over WebView2 remote debugging: editor canvas and toolbar render, 234 f
 - [ ] CI build check on GitHub Actions (workflow file written; the GitHub token needs the `workflow` scope before it can be pushed)
 - [ ] Windows installer/packaging (release workflow)
 
-Prompts use an in-app dialog, not `os.showMessageBox`: the native message box closed by itself on WebView2 when tested. Native open/save dialogs are still used for files and need a manual click-through.
+Prompts use an in-app dialog, not `os.showMessageBox`: the native message box closed by itself on WebView2 when tested. Native open/save dialogs are still used for files, and they work when checked by hand: library export wrote a v2 library file, library import read it back, and Save in the exit prompt wrote one file per dirty tab.
 
 ### Phase 2 — parity polish
 
