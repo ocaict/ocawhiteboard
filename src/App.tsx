@@ -551,7 +551,7 @@ export default function App() {
         openLibraryMenu: true,
         prompt: false,
       });
-      setMessage(`Imported ${items.length} library items`);
+      setMessage(`Imported ${items.length} library ${items.length === 1 ? "item" : "items"}`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not import that library.");
     }
