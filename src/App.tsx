@@ -711,6 +711,17 @@ export default function App() {
     return () => setCloseHandler(null);
   }, [requestExit]);
 
+  // Auto-update check on startup.
+  useEffect(() => {
+    if (!isDesktop()) return;
+    // @ts-ignore - Neutralino updater API not in typed definitions
+    window.Neutralino.updater.checkForUpdates().then((updateInfo) => {
+      if (updateInfo) {
+        console.log("Update check:", updateInfo);
+      }
+    }).catch(() => {/* ignore errors on first run */});
+  }, []);
+
   // Drag and drop: open a dropped drawing file (.owb) in a tab.
   useEffect(() => {
     const onDragOver = (event: DragEvent) => {

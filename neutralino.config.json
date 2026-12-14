@@ -2,6 +2,10 @@
   "$schema": "https://raw.githubusercontent.com/neutralinojs/neutralinojs/main/schemas/neutralino.config.schema.json",
   "applicationId": "dev.ocawhiteboard.app",
   "applicationName": "ocawhiteboard",
+  "updater": {
+    "enabled": true,
+    "mandatoryUpdate": false
+  },
   "applicationIcon": "resources/icons/appIcon.png",
   "version": "0.1.0",
   "defaultMode": "window",
