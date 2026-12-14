@@ -28,7 +28,6 @@
     "filesystem.writeFile",
     "filesystem.writeBinaryFile",
     "window.setTitle",
-    "window.setMainMenu",
     "window.setDraggableRegion",
     "window.minimize",
     "window.maximize",

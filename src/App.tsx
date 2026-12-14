@@ -26,7 +26,7 @@ import {
   readLibraryFile,
   writeLibraryFile,
 } from "./desktop/library";
-import { installMenu, type MenuAction, type ThemeChoice } from "./desktop/menu";
+import { buildMenu, type MenuAction, type ThemeChoice } from "./desktop/menu";
 import {
   addRecent,
   clearRecent,
@@ -43,6 +43,7 @@ import { Dialog, type DialogRequest } from "./ui/Dialog";
 import { RecentPanel } from "./ui/RecentPanel";
 import { Tabs } from "./ui/Tabs";
 import { TitleBar } from "./ui/TitleBar";
+import { MenuBar } from "./ui/MenuBar";
 
 const UNTITLED = "Untitled";
 const APP_NAME = "ocawhiteboard";
@@ -687,9 +688,17 @@ export default function App() {
     ],
   );
 
-  useEffect(() => {
-    void installMenu({ theme, recent }, runAction);
-  }, [theme, recent, runAction]);
+  const handleMenuSelect = useCallback(
+    (id: string) => {
+      if (id.startsWith("recent:")) {
+        const entry = recent[Number(id.slice("recent:".length))];
+        if (entry) runAction("open", entry.path);
+        return;
+      }
+      runAction(id as MenuAction);
+    },
+    [recent, runAction],
+  );
 
   useEffect(() => {
     if (!isDesktop()) return;
@@ -833,6 +842,7 @@ export default function App() {
         fileName={fileName}
         filePath={filePath}
         dirty={dirty}
+        menu={<MenuBar menu={buildMenu({ theme, recent })} onSelect={handleMenuSelect} />}
         onClose={() => void requestExit()}
       />
 

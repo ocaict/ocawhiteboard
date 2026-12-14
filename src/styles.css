@@ -196,6 +196,121 @@ body {
   margin-left: 0;
 }
 
+.titlebar-menu {
+  display: flex;
+  align-self: stretch;
+}
+
+.menubar {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.menu-root {
+  position: relative;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+}
+
+.menu-title {
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #3f3f46;
+  font: inherit;
+  font-size: 12px;
+  cursor: default;
+}
+
+.menu-title:hover,
+.menu-root.open .menu-title {
+  background: #ececee;
+  color: #18181b;
+}
+
+.menu-popup {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 60;
+  min-width: 210px;
+  margin: 2px 0 0;
+  padding: 4px;
+  border: 1px solid #e4e4e7;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px rgb(0 0 0 / 16%);
+  list-style: none;
+}
+
+.menu-entry {
+  position: relative;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #27272a;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: default;
+}
+
+.menu-item:hover:not(:disabled),
+.menu-item.open,
+.menu-item:focus-visible {
+  background: #f4f4f5;
+  outline: none;
+}
+
+.menu-item:disabled {
+  color: #a1a1aa;
+}
+
+.menu-check {
+  width: 12px;
+  flex: 0 0 12px;
+  color: #2563eb;
+}
+
+.menu-label {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+
+.menu-shortcut {
+  margin-left: 20px;
+  color: #a1a1aa;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.menu-arrow {
+  color: #71717a;
+}
+
+.menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: #e4e4e7;
+}
+
+.menu-popup.submenu {
+  top: -5px;
+  left: 100%;
+  margin: 0;
+}
+
 .filename {
   display: flex;
   align-items: center;
@@ -499,6 +614,52 @@ body {
   .window-controls button.close:hover {
     background: #e81123;
     color: #ffffff;
+  }
+
+  .menu-title {
+    color: #d4d4d8;
+  }
+
+  .menu-title:hover,
+  .menu-root.open .menu-title {
+    background: #2f2f2f;
+    color: #f4f4f5;
+  }
+
+  .menu-popup {
+    border-color: #3a3a3a;
+    background: #1e1e1e;
+    box-shadow: 0 10px 24px rgb(0 0 0 / 55%);
+  }
+
+  .menu-item {
+    color: #e4e4e7;
+  }
+
+  .menu-item:hover:not(:disabled),
+  .menu-item.open,
+  .menu-item:focus-visible {
+    background: #2f2f2f;
+  }
+
+  .menu-item:disabled {
+    color: #71717a;
+  }
+
+  .menu-check {
+    color: #93c5fd;
+  }
+
+  .menu-shortcut {
+    color: #71717a;
+  }
+
+  .menu-arrow {
+    color: #a1a1aa;
+  }
+
+  .menu-sep {
+    background: #3a3a3a;
   }
 
   .tabbar {

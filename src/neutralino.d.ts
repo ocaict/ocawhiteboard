@@ -30,7 +30,6 @@ interface NeutralinoApi {
   };
   window: {
     setTitle(title: string): Promise<void>;
-    setMainMenu(menu: unknown): Promise<void>;
     setDraggableRegion(
       element: HTMLElement | string,
       options?: {

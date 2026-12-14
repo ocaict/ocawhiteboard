@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isDesktop, nl } from "../desktop/env";
 
 type Props = {
   fileName: string;
   filePath: string | null;
   dirty: boolean;
+  menu?: ReactNode;
   onClose: () => void;
 };
 
@@ -12,8 +13,9 @@ type Props = {
  * Custom window bar. The window is borderless, so this bar draws the title and
  * the window buttons, and marks itself as the native drag region.
  */
-export function TitleBar({ fileName, filePath, dirty, onClose }: Props) {
+export function TitleBar({ fileName, filePath, dirty, menu, onClose }: Props) {
   const barRef = useRef<HTMLElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const controlsRef = useRef<HTMLDivElement | null>(null);
   const [maximized, setMaximized] = useState(false);
 
@@ -21,9 +23,11 @@ export function TitleBar({ fileName, filePath, dirty, onClose }: Props) {
     if (!isDesktop()) return;
     const bar = barRef.current;
     if (!bar) return;
-    const controls = controlsRef.current;
+    const excluded: HTMLElement[] = [];
+    if (menuRef.current) excluded.push(menuRef.current);
+    if (controlsRef.current) excluded.push(controlsRef.current);
     // The client library and the docs use different names for the exclusions.
-    const options = controls ? { exclude: [controls], exclusions: [controls] } : undefined;
+    const options = excluded.length > 0 ? { exclude: excluded, exclusions: excluded } : undefined;
     void nl()
       .window.setDraggableRegion(bar, options)
       .catch(() => undefined);
@@ -58,11 +62,14 @@ export function TitleBar({ fileName, filePath, dirty, onClose }: Props) {
       className="titlebar"
       ref={barRef}
       onDoubleClick={(event) => {
-        if ((event.target as HTMLElement).closest(".window-controls")) return;
+        if ((event.target as HTMLElement).closest(".window-controls, .titlebar-menu")) return;
         void toggleMaximize();
       }}
     >
       <span className="brand">ocawhiteboard</span>
+      <div className="titlebar-menu" ref={menuRef}>
+        {menu}
+      </div>
       <span className="filename" title={filePath ?? undefined}>
         {fileName}
         {dirty ? <span className="dot" aria-label="Unsaved changes" /> : null}

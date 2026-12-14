@@ -1,5 +1,4 @@
 import type { RecentEntry } from "./session";
-import { isDesktop, nl } from "./env";
 
 export type ThemeChoice = "system" | "light" | "dark";
 
@@ -21,7 +20,7 @@ export type MenuAction =
   | "theme-dark"
   | "recent-clear";
 
-type MenuItem = {
+export type MenuItem = {
   id?: string;
   text: string;
   shortcut?: string;
@@ -34,12 +33,6 @@ export type MenuContext = {
   theme: ThemeChoice;
   recent: RecentEntry[];
 };
-
-type ActionHandler = (action: MenuAction, recentPath?: string) => void;
-
-let currentRecent: RecentEntry[] = [];
-let listenerInstalled = false;
-let handler: ActionHandler | null = null;
 
 function recentMenuItems(recent: RecentEntry[]): MenuItem[] {
   if (recent.length === 0) {
@@ -95,37 +88,3 @@ export function buildMenu(context: MenuContext): MenuItem[] {
   ];
 }
 
-function installListener(): void {
-  if (listenerInstalled || !isDesktop()) {
-    return;
-  }
-  listenerInstalled = true;
-  void nl().events.on("mainMenuItemClicked", (event: CustomEvent) => {
-    const id = (event.detail as { id?: string } | null)?.id;
-    if (!id || !handler) {
-      return;
-    }
-    if (id.startsWith("recent:")) {
-      const entry = currentRecent[Number(id.slice("recent:".length))];
-      if (entry) {
-        handler("open", entry.path);
-      }
-      return;
-    }
-    handler(id as MenuAction);
-  });
-}
-
-export async function installMenu(context: MenuContext, onAction: ActionHandler): Promise<void> {
-  handler = onAction;
-  currentRecent = context.recent;
-  if (!isDesktop()) {
-    return;
-  }
-  installListener();
-  try {
-    await nl().window.setMainMenu(buildMenu(context) as never);
-  } catch (error) {
-    console.error("Could not set the native menu", error);
-  }
-}
