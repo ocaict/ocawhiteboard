@@ -87,9 +87,11 @@ Prompts use an in-app dialog, not `os.showMessageBox`: the native message box cl
 - [x] Drag-drop open: drop a `.excalidraw` / `.json` scene to open it in a tab
 - [x] Image insert/crop flow check on WebView2
 - [x] Library import/export through the native file dialogs
-- [ ] Mermaid paste
+- [x] Mermaid paste
 - [x] Recent-file thumbnails
 - [ ] Command palette audit
+
+Mermaid text on the clipboard pastes as editable Excalidraw shapes (flowchart and sequence diagram). Checked over WebView2 with a real Ctrl+V paste. Tight diagrams can wrap a label inside a diamond ("Ready?" became "Read / y?"); the layout and the text are still editable. The page made no request outside the local host.
 
 Image insert uses WebView2's own file picker (`showOpenFilePicker`), so CDP cannot feed it a file. Verified by typing a PNG path into the picker: the image loaded, Double click opened crop mode, a drag cropped it to 78×80 of 120×80, and the autosave kept the cropped image and its data.
 
