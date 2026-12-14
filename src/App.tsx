@@ -605,12 +605,16 @@ export default function App() {
       } finally {
         promptOpen.current = false;
       }
-      if (answer === "cancel") return;
+      if (answer === "cancel") {
+        return;
+      }
       if (answer === "save") {
         for (const doc of dirtyDocs) {
           if (doc.id !== activeIdRef.current) switchTo(doc.id);
           const saved = await saveRef.current();
-          if (!saved) return;
+          if (!saved) {
+            return;
+          }
         }
       }
     }
@@ -618,6 +622,8 @@ export default function App() {
     try {
       await clearRecovery().catch(() => undefined);
       await exitApp();
+    } catch (e) {
+      // ignore
     } finally {
       quitStarted.current = false;
     }
