@@ -17,6 +17,25 @@ export async function initDesktop(): Promise<boolean> {
   return true;
 }
 
+/**
+ * Open a web link in the system browser. Without this an `<a href>` link in the
+ * editor UI would navigate the whole app window away from the whiteboard.
+ */
+export async function openExternal(url: string): Promise<void> {
+  if (!/^https?:\/\//i.test(url)) {
+    return;
+  }
+  if (!isDesktop()) {
+    window.open(url, "_blank", "noopener");
+    return;
+  }
+  try {
+    await nl().os.open(url);
+  } catch {
+    /* The system browser may be missing; the app must stay open. */
+  }
+}
+
 export async function setWindowTitle(title: string): Promise<void> {
   if (!isDesktop()) {
     document.title = title;

@@ -92,4 +92,4 @@ MIT. See `LICENSE`. The bundled Excalidraw editor is MIT too, and its notice sta
 
 ## Not built yet
 
-Mermaid paste, auto-update, file associations, and installers or CI. See `PLAN.md`.
+Auto-update, file associations, a command palette, and installers or CI. See `PLAN.md`.

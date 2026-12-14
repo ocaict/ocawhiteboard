@@ -4,7 +4,7 @@ import type { ExcalidrawImperativeAPI, LibraryItem } from "@excalidraw/excalidra
 import "@excalidraw/excalidraw/index.css";
 import { exitApp, setCloseHandler } from "./desktop/close";
 import { aboutText, shortcutsText } from "./desktop/dialogs";
-import { isDesktop, setWindowTitle } from "./desktop/env";
+import { isDesktop, openExternal, setWindowTitle } from "./desktop/env";
 import { createPng, createSvg } from "./desktop/export";
 import type { OpenedScene } from "./desktop/files";
 import {
@@ -138,6 +138,19 @@ export default function App() {
     const timer = setTimeout(() => setMessage(null), 2500);
     return () => clearTimeout(timer);
   }, [message]);
+
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      const anchor = (event.target as HTMLElement | null)?.closest?.("a[href]");
+      const href = anchor?.getAttribute("href") ?? "";
+      if (!anchor || !/^https?:\/\//i.test(href)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void openExternal(href);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, []);
 
   useEffect(() => {
     if (!isDesktop()) return;

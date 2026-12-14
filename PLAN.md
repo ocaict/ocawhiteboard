@@ -89,7 +89,11 @@ Prompts use an in-app dialog, not `os.showMessageBox`: the native message box cl
 - [x] Library import/export through the native file dialogs
 - [x] Mermaid paste
 - [x] Recent-file thumbnails
-- [ ] Command palette audit
+- [x] Command palette audit
+
+The Excalidraw command palette is not in 0.18.1's editor: `Ctrl+Shift+P` and `Ctrl+/` do nothing, and the main menu has no entry for it. The code is in the package but not mounted, so there is no dead button to remove. A palette would need our own dialog.
+
+The editor main menu had an "Excalidraw links" group (GitHub, Follow us, Discord chat). A click loaded the web page into the app window and replaced the whiteboard. A capture-phase click handler now sends `http(s)` links to the system browser with `Neutralino.os.open`, so the window stays on the app.
 
 Mermaid text on the clipboard pastes as editable Excalidraw shapes (flowchart and sequence diagram). Checked over WebView2 with a real Ctrl+V paste. Tight diagrams can wrap a label inside a diamond ("Ready?" became "Read / y?"); the layout and the text are still editable. The page made no request outside the local host.
 

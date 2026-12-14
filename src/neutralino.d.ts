@@ -18,6 +18,7 @@ interface NeutralinoApi {
       title?: string,
       options?: { filters?: DialogFilter[]; defaultPath?: string; forceOverwrite?: boolean },
     ): Promise<string>;
+    open(url: string): Promise<void>;
   };
   filesystem: {
     readFile(path: string): Promise<string>;
