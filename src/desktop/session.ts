@@ -7,11 +7,16 @@ const RECOVERY_FILE = "recovery.json";
 const RECENT_FILE = "recent.json";
 const MAX_RECENT = 8;
 
-export type RecoveryRecord = {
+export type RecoveryDoc = {
   path: string | null;
   name: string;
-  savedAt: number;
   scene: SceneFile;
+};
+
+export type RecoveryRecord = {
+  savedAt: number;
+  activeIndex: number;
+  docs: RecoveryDoc[];
 };
 
 export type RecentEntry = {
@@ -65,15 +70,60 @@ export async function writeRecovery(record: RecoveryRecord): Promise<void> {
   await writeJson(RECOVERY_FILE, record);
 }
 
+function validScene(scene: unknown): scene is SceneFile {
+  return (
+    typeof scene === "object" &&
+    scene !== null &&
+    Array.isArray((scene as SceneFile).elements)
+  );
+}
+
+/** Accept both the old single-drawing snapshot and the newer multi-tab record. */
+export function normalizeRecovery(value: unknown): RecoveryRecord | null {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const savedAt = typeof raw.savedAt === "number" ? raw.savedAt : Date.now();
+
+  if (Array.isArray(raw.docs)) {
+    const docs: RecoveryDoc[] = [];
+    for (const item of raw.docs) {
+      if (typeof item !== "object" || item === null) continue;
+      const entry = item as Record<string, unknown>;
+      if (!validScene(entry.scene)) continue;
+      docs.push({
+        path: typeof entry.path === "string" ? entry.path : null,
+        name: typeof entry.name === "string" ? entry.name : "Untitled",
+        scene: entry.scene,
+      });
+    }
+    if (docs.length === 0) return null;
+    const index = typeof raw.activeIndex === "number" ? raw.activeIndex : 0;
+    return {
+      savedAt,
+      activeIndex: Math.min(Math.max(0, Math.floor(index)), docs.length - 1),
+      docs,
+    };
+  }
+
+  // Old format: one drawing saved at the top level.
+  if (typeof raw.name === "string" && validScene(raw.scene)) {
+    return {
+      savedAt,
+      activeIndex: 0,
+      docs: [
+        {
+          path: typeof raw.path === "string" ? raw.path : null,
+          name: raw.name,
+          scene: raw.scene,
+        },
+      ],
+    };
+  }
+  return null;
+}
+
 export async function readRecovery(): Promise<RecoveryRecord | null> {
-  const record = await readJson<RecoveryRecord>(RECOVERY_FILE);
-  if (!record || typeof record.name !== "string" || !record.scene) {
-    return null;
-  }
-  if (typeof record.scene !== "object" || !Array.isArray(record.scene.elements)) {
-    return null;
-  }
-  return record;
+  return normalizeRecovery(await readJson<unknown>(RECOVERY_FILE));
 }
 
 export async function clearRecovery(): Promise<void> {

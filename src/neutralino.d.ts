@@ -38,6 +38,10 @@ interface NeutralinoApi {
         exclusions?: (HTMLElement | string)[];
       },
     ): Promise<void>;
+    getSize(): Promise<{ width: number; height: number }>;
+    setSize(options: { width?: number; height?: number }): Promise<void>;
+    move(x: number, y: number): Promise<void>;
+    getPosition(): Promise<{ x: number; y: number }>;
     minimize(): Promise<void>;
     maximize(): Promise<void>;
     unmaximize(): Promise<void>;

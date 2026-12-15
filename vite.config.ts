@@ -48,10 +48,6 @@ function brandExcalidraw(): Plugin {
 
 export default defineConfig({
   plugins: [brandExcalidraw(), react()],
-  // Let the branding plugin see the editor source in dev mode too.
-  optimizeDeps: {
-    exclude: ["@excalidraw/excalidraw"],
-  },
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },

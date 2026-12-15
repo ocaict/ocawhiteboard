@@ -3,7 +3,7 @@ import { Excalidraw, getSceneVersion, restore, serializeAsJSON } from "@excalidr
 import type { ExcalidrawImperativeAPI, LibraryItem } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { exitApp, setCloseHandler } from "./desktop/close";
-import { aboutText, shortcutsText } from "./desktop/dialogs";
+import { APP_VERSION, aboutText, shortcutsText } from "./desktop/dialogs";
 import { isDesktop, openExternal, setWindowTitle } from "./desktop/env";
 import { createPng, createSvg } from "./desktop/export";
 import type { OpenedScene } from "./desktop/files";
@@ -41,12 +41,14 @@ import {
   type RecentEntry,
 } from "./desktop/session";
 import { forgetThumbnail } from "./desktop/thumbs";
+import { checkForUpdate, type UpdateCheck } from "./desktop/update";
 import { releaseSingleInstance, watchHandoff } from "./desktop/singleInstance";
 import { Dialog, type DialogRequest } from "./ui/Dialog";
 import { RecentPanel } from "./ui/RecentPanel";
 import { Tabs } from "./ui/Tabs";
 import { TitleBar } from "./ui/TitleBar";
 import { MenuBar } from "./ui/MenuBar";
+import { ResizeHandles } from "./ui/ResizeHandles";
 import { BrandMenu } from "./ui/BrandMenu";
 import { BrandWelcome } from "./ui/BrandWelcome";
 
@@ -192,6 +194,43 @@ export default function App() {
     [ask],
   );
 
+  const showUpdateResult = useCallback(
+    async (result: UpdateCheck, manual: boolean) => {
+      if (result.status === "update") {
+        const answer = await ask({
+          title: "Update available",
+          body: `ocawhiteboard ${result.version} is available. You have ${APP_VERSION}.
+
+Open the release page to download the installer?`,
+          cancelId: "later",
+          actions: [
+            { id: "open", label: "Open download page", primary: true },
+            { id: "later", label: "Later" },
+          ],
+        });
+        if (answer === "open") {
+          void openExternal(result.url);
+        }
+        return;
+      }
+      if (!manual) return;
+      if (result.status === "current") {
+        await showInfo("Up to date", `ocawhiteboard ${APP_VERSION} is the latest version.`);
+      } else {
+        await showInfo(
+          "Could not check for updates",
+          "Check your internet connection and try again.",
+        );
+      }
+    },
+    [ask, showInfo],
+  );
+
+  const handleCheckUpdates = useCallback(async () => {
+    const result = await checkForUpdate();
+    await showUpdateResult(result, true);
+  }, [showUpdateResult]);
+
   const resolvedTheme: "light" | "dark" =
     theme === "system" ? (systemDark ? "dark" : "light") : theme;
 
@@ -269,6 +308,49 @@ export default function App() {
     return getSceneVersion(instance.getSceneElements()) !== savedVersionRef.current;
   }, []);
 
+  /** Write a recovery snapshot that holds every drawing with unsaved changes. */
+  const persistRecovery = useCallback(async (): Promise<void> => {
+    if (!isDesktop()) return;
+    const instance = apiRef.current;
+    if (!instance) return;
+    const active = activeIdRef.current;
+    const docs: { path: string | null; name: string; scene: ReturnType<typeof parseScene> }[] = [];
+    let activeIndex = 0;
+    for (const doc of docsRef.current) {
+      const isActive = doc.id === active;
+      const dirty = isActive ? liveDirty() : doc.dirty;
+      if (!dirty) continue;
+      let json = doc.snapshot;
+      if (isActive) {
+        json = sceneFileText(
+          serializeAsJSON(
+            instance.getSceneElements(),
+            instance.getAppState(),
+            instance.getFiles(),
+            "local",
+          ),
+        );
+      }
+      if (!json) continue;
+      try {
+        const scene = parseScene(json);
+        if (isActive) activeIndex = docs.length;
+        docs.push({ path: doc.path, name: doc.name, scene });
+      } catch {
+        // Skip a drawing that cannot be serialized; try again next time.
+      }
+    }
+    try {
+      if (docs.length === 0) {
+        await clearRecovery();
+        return;
+      }
+      await writeRecovery({ savedAt: Date.now(), activeIndex, docs });
+    } catch {
+      // Recovery is best-effort; a failed write must not block editing.
+    }
+  }, [liveDirty]);
+
   const switchTo = useCallback(
     (id: string) => {
       if (id === activeIdRef.current || !apiRef.current) return;
@@ -343,9 +425,9 @@ export default function App() {
         savedVersionRef.current = version;
         setDoc(doc.id, { savedVersion: version, dirty: false });
       }
-      void clearRecovery().catch(() => undefined);
+      void persistRecovery().catch(() => undefined);
     },
-    [detachActive, liveDirty, loadScene, setDoc, setDocsList],
+    [detachActive, liveDirty, loadScene, persistRecovery, setDoc, setDocsList],
   );
 
   const handleNew = useCallback(() => {
@@ -371,7 +453,7 @@ export default function App() {
       await saveScene(target, json);
       setDoc(doc.id, { path: target, name: fileNameOf(target) });
       markSaved();
-      await clearRecovery().catch(() => undefined);
+      void persistRecovery();
       const entries = await addRecent(target, fileNameOf(target)).catch(() => null);
       if (entries) setRecent(entries);
       setMessage("Saved");
@@ -380,7 +462,7 @@ export default function App() {
       setMessage(error instanceof Error ? error.message : "Could not save the file.");
       return false;
     }
-  }, [markSaved, sceneJson, setDoc]);
+  }, [markSaved, persistRecovery, sceneJson, setDoc]);
 
   const handleSave = useCallback(async (): Promise<boolean> => {
     const doc = docsRef.current.find((entry) => entry.id === activeIdRef.current);
@@ -390,14 +472,14 @@ export default function App() {
     try {
       await saveScene(doc.path, sceneJson());
       markSaved();
-      await clearRecovery().catch(() => undefined);
+      void persistRecovery();
       setMessage("Saved");
       return true;
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save the file.");
       return false;
     }
-  }, [handleSaveAs, markSaved, sceneJson]);
+  }, [handleSaveAs, markSaved, persistRecovery, sceneJson]);
 
   useEffect(() => {
     saveRef.current = handleSave;
@@ -454,6 +536,7 @@ export default function App() {
       const remaining = list.filter((doc) => doc.id !== id);
       if (id !== activeIdRef.current) {
         setDocsList(remaining);
+        void persistRecovery();
         return;
       }
       const target = remaining[Math.min(index, remaining.length - 1)];
@@ -463,8 +546,9 @@ export default function App() {
       savedVersionRef.current = target.savedVersion;
       baselineUntil.current = Date.now() + BASELINE_MS;
       loadScene(target.snapshot);
+      void persistRecovery();
     },
-    [confirmCloseTab, loadScene, setDocsList],
+    [confirmCloseTab, loadScene, persistRecovery, setDocsList],
   );
 
   const handleOpen = useCallback(
@@ -671,6 +755,9 @@ export default function App() {
         case "about":
           void showInfo(`About ${APP_NAME}`, aboutText());
           break;
+        case "check-updates":
+          void handleCheckUpdates();
+          break;
         case "theme-system":
           setTheme("system");
           break;
@@ -691,6 +778,7 @@ export default function App() {
       }
     },
     [
+      handleCheckUpdates,
       handleCopyImage,
       handleExportLibrary,
       handleImportLibrary,
@@ -723,16 +811,11 @@ export default function App() {
     return () => setCloseHandler(null);
   }, [requestExit]);
 
-  // Auto-update check on startup.
+  // Check for a newer release on startup. Stay quiet when offline.
   useEffect(() => {
     if (!isDesktop()) return;
-    // @ts-ignore - Neutralino updater API not in typed definitions
-    window.Neutralino.updater.checkForUpdates().then((updateInfo) => {
-      if (updateInfo) {
-        console.log("Update check:", updateInfo);
-      }
-    }).catch(() => {/* ignore errors on first run */});
-  }, []);
+    void checkForUpdate().then((result) => showUpdateResult(result, false));
+  }, [showUpdateResult]);
 
   // Drag and drop: open a dropped drawing file (.owb) in a tab.
   useEffect(() => {
@@ -766,35 +849,14 @@ export default function App() {
     };
   }, [openDoc]);
 
-  // Autosave: keep a recovery snapshot while there are unsaved changes.
+  // Autosave: keep a recovery snapshot of all dirty drawings.
   useEffect(() => {
     if (!isDesktop()) return;
-    let last = "";
     const timer = window.setInterval(() => {
-      const instance = apiRef.current;
-      if (!instance) return;
-      try {
-        const elements = instance.getSceneElements();
-        if (getSceneVersion(elements) === savedVersionRef.current) return;
-        const doc = docsRef.current.find((entry) => entry.id === activeIdRef.current);
-        if (!doc) return;
-        const json = sceneFileText(
-          serializeAsJSON(elements, instance.getAppState(), instance.getFiles(), "local"),
-        );
-        if (json === last) return;
-        last = json;
-        void writeRecovery({
-          path: doc.path,
-          name: doc.name,
-          savedAt: Date.now(),
-          scene: parseScene(json),
-        }).catch(() => undefined);
-      } catch {
-        // Try again on the next tick.
-      }
+      void persistRecovery();
     }, AUTOSAVE_MS);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [persistRecovery]);
 
   /** Open a drawing or library file from a path, e.g. a file association launch. */
   const openFromPath = useCallback(
@@ -847,7 +909,7 @@ export default function App() {
     });
   }, [editorReady, openFromPath]);
 
-  // Crash recovery: offer the previous session's unsaved work once.
+  // Crash recovery: offer the previous session's unsaved drawings once.
   useEffect(() => {
     if (!editorReady || recoveryChecked.current) return;
     recoveryChecked.current = true;
@@ -857,10 +919,14 @@ export default function App() {
     void (async () => {
       try {
         const record = await readRecovery();
-        if (!record) return;
+        if (!record || record.docs.length === 0) return;
+        const count = record.docs.length;
         const answer = await ask({
-          title: "Recover drawing?",
-          body: `ocawhiteboard closed before it saved "${record.name}". Recover the unsaved work?`,
+          title: "Recover drawings?",
+          body:
+            count === 1
+              ? `ocawhiteboard closed before it saved "${record.docs[0].name}". Recover the unsaved work?`
+              : `ocawhiteboard closed before it saved ${count} drawings. Recover the unsaved work?`,
           cancelId: "discard",
           actions: [
             { id: "recover", label: "Recover", primary: true },
@@ -873,23 +939,32 @@ export default function App() {
         }
         const instance = apiRef.current;
         if (!instance) return;
-        const json = JSON.stringify(record.scene);
-        loadScene(json);
-        // Recovered work has no file on disk, so it stays dirty until saved.
+        const activeIndex = Math.min(record.activeIndex, count - 1);
+        const restoredDocs = record.docs.map((entry) => {
+          const doc = newDoc();
+          doc.path = entry.path;
+          doc.name = entry.name;
+          doc.snapshot = JSON.stringify(entry.scene);
+          doc.savedVersion = -1;
+          doc.dirty = true;
+          return doc;
+        });
+        const activeDoc = restoredDocs[activeIndex];
+        setDocsList(restoredDocs);
+        activeIdRef.current = activeDoc.id;
+        setActiveId(activeDoc.id);
+        loadScene(activeDoc.snapshot);
+        // Recovered work stays dirty until the user saves it.
         savedVersionRef.current = -1;
         baselineUntil.current = 0;
-        setDoc(activeIdRef.current, {
-          path: record.path,
-          name: record.name,
-          snapshot: json,
-          dirty: true,
-        });
-        setMessage("Recovered unsaved changes");
+        setMessage(
+          count === 1 ? "Recovered unsaved changes" : `Recovered ${count} drawings`,
+        );
       } catch {
         // A broken recovery file must not block startup.
       }
     })();
-  }, [ask, editorReady, loadScene, setDoc]);
+  }, [ask, editorReady, loadScene, setDocsList]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1011,6 +1086,7 @@ export default function App() {
       ) : null}
       {dialog ? <Dialog request={dialog} onClose={closeDialog} /> : null}
       {message ? <div className="toast">{message}</div> : null}
+      <ResizeHandles />
     </div>
   );
 }

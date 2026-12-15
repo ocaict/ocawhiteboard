@@ -14,6 +14,7 @@ export type MenuAction =
   | "library-export"
   | "shortcuts"
   | "about"
+  | "check-updates"
   | "quit"
   | "theme-system"
   | "theme-light"
@@ -82,6 +83,7 @@ export function buildMenu(context: MenuContext): MenuItem[] {
       text: "Help",
       menuItems: [
         { id: "shortcuts", text: "Keyboard shortcuts" },
+        { id: "check-updates", text: "Check for updates" },
         { id: "about", text: "About ocawhiteboard" },
       ],
     },

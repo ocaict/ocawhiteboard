@@ -1,6 +1,6 @@
 # ocawhiteboard — offline Excalidraw-based whiteboard for the desktop
 
-Working title: **ocawhiteboard**. Status: planning approved; Phase 0 done, Phase 1 core done, Phase 2 started; repo ready for GitHub.
+Working title: **ocawhiteboard**. Status: Phase 0, Phase 1 and Phase 2 done; Phase 3 packaging and release workflow done.
 
 ## Decisions
 
@@ -77,10 +77,10 @@ Verified over WebView2 remote debugging: editor canvas and toolbar render, 234 f
 - [x] Crash recovery prompt at start-up; snapshot removed after save or clean exit
 - [x] Recent files (8 max) in the File menu, with missing-file removal
 - [x] PNG / SVG export, Copy as image, theme choice (System / Light / Dark), About and shortcut dialogs
-- [ ] CI build check on GitHub Actions (workflow file written; the GitHub token needs the `workflow` scope before it can be pushed)
+- [x] CI build check on GitHub Actions (workflow runs `npm ci`, tests, build, Windows installer and Linux packages)
 - [x] Windows packaging: `npm run package` writes `dist/ocawhiteboard/` with the exe, the other platform binaries and `resources.neu`
 - [x] Windows installer: `npm run installer` runs the Neutralinojs builder and writes `dist/installer/ocawhiteboard-setup.exe` (48.9 MB; needs NSIS on `PATH`). A test install to `C:\Program Files\ocawhiteboard` worked: the app started, and it made a desktop shortcut, a Start menu shortcut and an entry in Apps & features. The setup has no version text in its Properties yet.
-- [ ] Release workflow that attaches the setup file to a GitHub release
+- [x] Release workflow that attaches the setup file and Linux packages to a GitHub release on tags
 
 Prompts use an in-app dialog, not `os.showMessageBox`: the native message box closed by itself on WebView2 when tested. Native open/save dialogs are still used for files, and they work when checked by hand: library export wrote a v2 library file, library import read it back, and Save in the exit prompt wrote one file per dirty tab.
 
@@ -104,8 +104,24 @@ Image insert uses WebView2's own file picker (`showOpenFilePicker`), so CDP cann
 
 ### Phase 3 — distribution
 
-- Auto-update manifest via `updater`, file associations / single-instance open
-- macOS signing + notarization, Linux packaging (WebKitGTK dependency), optional frame-based presentation mode
+- [x] File associations and single-instance open
+- [x] Windows installer with file associations, version text and uninstall details
+- [x] Linux packages (deb, AppImage) in CI; not checked by hand yet
+- [x] Update check at start-up and in Help > Check for updates; opens the release page
+- [ ] Download and install updates inside the app (needs an elevated installer and a hosted manifest)
+- [ ] macOS packaging, signing and notarization
+
+### Phase 4 — polish and hardening
+
+- [x] Window edge resize and remembered size/position
+- [x] Crash recovery for all dirty tabs, not only the active one
+- [x] Automated tests for parsing, menus, recovery and version checks
+- [x] Clean build output before each build so old bundles do not bloat the installer
+- [x] Branded welcome screen, main menu and display text
+- [ ] Command palette for app actions
+- [ ] PDF export option
+- [ ] Tab rename and reorder
+- [ ] Settings panel (default theme, autosave interval)
 
 ## Risks
 

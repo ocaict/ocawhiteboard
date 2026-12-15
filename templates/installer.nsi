@@ -5,6 +5,13 @@ OutFile "{{OUTPUT_FILE}}"
 InstallDir "$PROGRAMFILES64\{{APP_NAME}}"
 RequestExecutionLevel admin
 
+VIProductVersion "{{APP_VERSION_NUM}}"
+VIAddVersionKey /LANG=1033 "ProductName" "{{APP_NAME}}"
+VIAddVersionKey /LANG=1033 "FileDescription" "{{APP_NAME}} installer"
+VIAddVersionKey /LANG=1033 "FileVersion" "{{APP_VERSION}}"
+VIAddVersionKey /LANG=1033 "ProductVersion" "{{APP_VERSION}}"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "MIT License"
+
 !define MUI_ICON "{{ICON_PATH}}"
 !define MUI_UNICON "{{ICON_PATH}}"
 
@@ -55,6 +62,12 @@ Section "Install"
 
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{APP_ID}}" \
         "DisplayName" "{{APP_NAME}}"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{APP_ID}}" \
+        "DisplayVersion" "{{APP_VERSION}}"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{APP_ID}}" \
+        "DisplayIcon" "$INSTDIR\{{BINARY_NAME}},0"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{APP_ID}}" \
+        "Publisher" "ocawhiteboard"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{APP_ID}}" \
         "UninstallString" "$INSTDIR\uninstall.exe"
 SectionEnd

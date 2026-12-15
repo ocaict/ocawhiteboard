@@ -452,6 +452,76 @@ body {
   background: #1d4ed8;
 }
 
+.resize-handle {
+  position: fixed;
+  z-index: 2000;
+  touch-action: none;
+}
+
+.rh-n,
+.rh-s {
+  left: 8px;
+  right: 8px;
+  height: 5px;
+  cursor: ns-resize;
+}
+
+.rh-e,
+.rh-w {
+  top: 8px;
+  bottom: 8px;
+  width: 5px;
+  cursor: ew-resize;
+}
+
+.rh-n {
+  top: 0;
+}
+
+.rh-s {
+  bottom: 0;
+}
+
+.rh-e {
+  right: 0;
+}
+
+.rh-w {
+  left: 0;
+}
+
+.rh-ne,
+.rh-nw,
+.rh-se,
+.rh-sw {
+  width: 10px;
+  height: 10px;
+}
+
+.rh-nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.rh-se {
+  bottom: 0;
+  right: 0;
+  cursor: nwse-resize;
+}
+
+.rh-ne {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+
+.rh-sw {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+
 .toast {
   position: fixed;
   bottom: 18px;

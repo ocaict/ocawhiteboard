@@ -4,6 +4,7 @@ import "./styles.css";
 import { exitApp, installCloseGuard } from "./desktop/close";
 import { initDesktop } from "./desktop/env";
 import { claimSingleInstance } from "./desktop/singleInstance";
+import { restoreWindowBounds } from "./desktop/window";
 
 const container = document.getElementById("root");
 if (!container) {
@@ -20,5 +21,6 @@ initDesktop()
       return;
     }
     installCloseGuard();
+    await restoreWindowBounds();
     createRoot(container).render(<App />);
   });

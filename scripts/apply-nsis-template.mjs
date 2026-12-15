@@ -1,6 +1,6 @@
 // The NSIS builder plugin always reads its own bundled template. Copy our
 // custom template (with file associations) over it before running the builder.
-import { copyFileSync, existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,5 +20,14 @@ if (!existsSync(source)) {
   console.error("templates/installer.nsi not found.");
   process.exit(1);
 }
-copyFileSync(source, target);
-console.log(`Applied NSIS installer template: ${target}`);
+const config = JSON.parse(readFileSync(resolve(root, "neutralino.config.json"), "utf8"));
+const version = String(config.version || "0.0.0").trim();
+const parts = version.replace(/^v/i, "").split(/[.-]/).slice(0, 4);
+while (parts.length < 4) parts.push("0");
+const versionNum = parts.map((part) => Number.parseInt(part, 10) || 0).join(".");
+
+const template = readFileSync(source, "utf8")
+  .replaceAll("{{APP_VERSION}}", version)
+  .replaceAll("{{APP_VERSION_NUM}}", versionNum);
+writeFileSync(target, template);
+console.log(`Applied NSIS installer template: ${target} (version ${version})`);
