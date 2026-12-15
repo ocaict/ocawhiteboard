@@ -36,14 +36,17 @@ import {
   pathExists,
   readRecent,
   readRecovery,
+  readSession,
   removeRecent,
   writeRecovery,
+  writeSession,
   type RecentEntry,
 } from "./desktop/session";
 import { forgetThumbnail } from "./desktop/thumbs";
-import { checkForUpdate, type UpdateCheck } from "./desktop/update";
+import { checkForUpdate, downloadAndStartUpdate, type UpdateCheck } from "./desktop/update";
 import { releaseSingleInstance, watchHandoff } from "./desktop/singleInstance";
 import { Dialog, type DialogRequest } from "./ui/Dialog";
+import { CommandPalette, type PaletteItem } from "./ui/CommandPalette";
 import { RecentPanel } from "./ui/RecentPanel";
 import { Tabs } from "./ui/Tabs";
 import { TitleBar } from "./ui/TitleBar";
@@ -102,6 +105,12 @@ export default function App() {
   const [editorReady, setEditorReady] = useState(false);
   const [dialog, setDialog] = useState<DialogRequest | null>(null);
   const [recentOpen, setRecentOpen] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<{ received: number; total: number } | null>(null);
+  const [sessionRestoreRequested, setSessionRestoreRequested] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [, setClosedTabs] = useState<Doc[]>([]);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const updateAbortRef = useRef<AbortController | null>(null);
 
   const docsRef = useRef<Doc[]>(docs);
   const activeIdRef = useRef(activeId);
@@ -214,14 +223,6 @@ Open the release page to download the installer?`,
         return;
       }
       if (!manual) return;
-      if (result.status === "current") {
-        await showInfo("Up to date", `ocawhiteboard ${APP_VERSION} is the latest version.`);
-      } else {
-        await showInfo(
-          "Could not check for updates",
-          "Check your internet connection and try again.",
-        );
-      }
     },
     [ask, showInfo],
   );
@@ -230,6 +231,42 @@ Open the release page to download the installer?`,
     const result = await checkForUpdate();
     await showUpdateResult(result, true);
   }, [showUpdateResult]);
+
+  const startDownloadAndInstall = useCallback(async () => {
+    const result = await checkForUpdate();
+    if (result.status !== "update") {
+      if (result.status === "current") {
+        setMessage(`Up to date (${APP_VERSION})`);
+      } else {
+        setMessage("Could not check for updates. Check your connection.");
+      }
+      return;
+    }
+    const controller = new AbortController();
+    updateAbortRef.current = controller;
+    setUpdateProgress({ received: 0, total: 0 });
+    const started = await downloadAndStartUpdate(
+      result,
+      (received, total) => setUpdateProgress({ received, total }),
+      controller.signal,
+    );
+    if (!controller.signal.aborted) setUpdateProgress(null);
+    updateAbortRef.current = null;
+    if (started) {
+      setMessage("The installer will open. Close the app before you install.");
+    } else if (!controller.signal.aborted) {
+      const answer = await ask({
+        title: "Download failed",
+        body: "The download did not work. Open the release page instead?",
+        cancelId: "later",
+        actions: [
+          { id: "open", label: "Open download page", primary: true },
+          { id: "later", label: "Later" },
+        ],
+      });
+      if (answer === "open") void openExternal(result.url);
+    }
+  }, [ask]);
 
   const resolvedTheme: "light" | "dark" =
     theme === "system" ? (systemDark ? "dark" : "light") : theme;
@@ -351,6 +388,29 @@ Open the release page to download the installer?`,
     }
   }, [liveDirty]);
 
+  const persistSession = useCallback(async (): Promise<void> => {
+    if (!isDesktop()) return;
+    const instance = apiRef.current;
+    try {
+      const docs = docsRef.current;
+      const activeIndex = Math.max(0, docs.findIndex((d) => d.id === activeIdRef.current));
+      const tabs = docs.map((d) => {
+        let snapshot = d.snapshot;
+        if (d.id === activeIdRef.current && instance) {
+          try {
+            snapshot = sceneFileText(serializeAsJSON(instance.getSceneElements(), instance.getAppState(), instance.getFiles(), "local"));
+          } catch {
+            snapshot = d.snapshot;
+          }
+        }
+        return { path: d.path, name: d.name, snapshot };
+      });
+      await writeSession({ savedAt: Date.now(), activeIndex, tabs });
+    } catch {
+      // Best-effort.
+    }
+  }, []);
+
   const switchTo = useCallback(
     (id: string) => {
       if (id === activeIdRef.current || !apiRef.current) return;
@@ -433,6 +493,60 @@ Open the release page to download the installer?`,
   const handleNew = useCallback(() => {
     addTab(newDoc());
   }, [addTab]);
+
+  const reopenClosedTab = useCallback(() => {
+    setClosedTabs((prev) => {
+      if (prev.length === 0) return prev;
+      const doc = prev[prev.length - 1];
+      const next = prev.slice(0, -1);
+      // Rebuild a fresh doc with a new id so refs stay consistent.
+      const restored: Doc = { ...doc, id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, dirty: doc.dirty };
+      const list = apiRef.current ? detachActive() : docsRef.current;
+      setDocsList([...list, restored]);
+      activeIdRef.current = restored.id;
+      setActiveId(restored.id);
+      savedVersionRef.current = restored.savedVersion;
+      baselineUntil.current = Date.now() + BASELINE_MS;
+      if (apiRef.current) loadScene(restored.snapshot);
+      setMessage(`Reopened ${restored.name}`);
+      return next;
+    });
+  }, [detachActive, loadScene, setDocsList]);
+
+  const startRename = useCallback((id: string) => {
+    setRenamingId(id);
+  }, []);
+
+  const applyRename = useCallback(
+    (id: string, name: string) => {
+      const clean = name.trim();
+      setRenamingId(null);
+      if (!clean) return;
+      setDoc(id, { name: clean });
+      void persistSession();
+    },
+    [persistSession, setDoc],
+  );
+
+  const cancelRename = useCallback(() => {
+    setRenamingId(null);
+  }, []);
+
+  const moveTab = useCallback(
+    (id: string, toIndex: number) => {
+      const list = docsRef.current;
+      const from = list.findIndex((doc) => doc.id === id);
+      if (from < 0) return;
+      const clamped = Math.max(0, Math.min(toIndex, list.length - 1));
+      if (clamped === from) return;
+      const next = [...list];
+      const [moved] = next.splice(from, 1);
+      next.splice(clamped, 0, moved);
+      setDocsList(next);
+      void persistSession();
+    },
+    [persistSession, setDocsList],
+  );
 
   const handleSaveAs = useCallback(async (): Promise<boolean> => {
     const doc = docsRef.current.find((entry) => entry.id === activeIdRef.current);
@@ -520,6 +634,10 @@ Open the release page to download the installer?`,
   const closeTab = useCallback(
     async (id: string) => {
       if (!(await confirmCloseTab(id))) return;
+      const closing = docsRef.current.find((doc) => doc.id === id);
+      if (closing && closing.snapshot) {
+        setClosedTabs((prev) => [...prev, closing].slice(-20));
+      }
       const list = docsRef.current;
       if (list.length <= 1) {
         const fresh = newDoc();
@@ -550,6 +668,40 @@ Open the release page to download the installer?`,
     },
     [confirmCloseTab, loadScene, persistRecovery, setDocsList],
   );
+
+  const closeOtherTabs = useCallback(async (keepId: string) => {
+    const list = docsRef.current;
+    const others = list.filter((doc) => doc.id !== keepId);
+    const closed: Doc[] = [];
+    for (const doc of others) {
+      if (!(await confirmCloseTab(doc.id))) return;
+      if (doc.snapshot) closed.push(doc);
+    }
+    if (closed.length > 0) setClosedTabs((prev) => [...prev, ...closed].slice(-20));
+    setDocsList(list.filter((doc) => doc.id === keepId));
+    if (activeIdRef.current !== keepId) switchTo(keepId);
+    void persistRecovery();
+    void persistSession();
+  }, [confirmCloseTab, persistRecovery, persistSession, setDocsList, switchTo]);
+
+  const closeAllTabs = useCallback(async () => {
+    const list = docsRef.current;
+    const closed: Doc[] = [];
+    for (const doc of list) {
+      if (!(await confirmCloseTab(doc.id))) return;
+      if (doc.snapshot) closed.push(doc);
+    }
+    if (closed.length > 0) setClosedTabs((prev) => [...prev, ...closed].slice(-20));
+    const fresh = newDoc();
+    setDocsList([fresh]);
+    activeIdRef.current = fresh.id;
+    setActiveId(fresh.id);
+    savedVersionRef.current = 0;
+    baselineUntil.current = Date.now() + BASELINE_MS;
+    loadScene(null);
+    void clearRecovery().catch(() => undefined);
+    void persistSession();
+  }, [confirmCloseTab, loadScene, persistRecovery, persistSession, setDocsList]);
 
   const handleOpen = useCallback(
     async (recentPath?: string) => {
@@ -767,6 +919,21 @@ Open the release page to download the installer?`,
         case "theme-dark":
           setTheme("dark");
           break;
+        case "rename-tab":
+          startRename(activeIdRef.current);
+          break;
+        case "close-other":
+          void closeOtherTabs(activeIdRef.current);
+          break;
+        case "close-all":
+          void closeAllTabs();
+          break;
+        case "reopen-tab":
+          reopenClosedTab();
+          break;
+        case "commands":
+          setPaletteOpen(true);
+          break;
         case "recent-clear":
           void clearRecent()
             .then(() => setRecent([]))
@@ -790,6 +957,10 @@ Open the release page to download the installer?`,
       handleSaveAs,
       requestExit,
       showInfo,
+      closeAllTabs,
+      closeOtherTabs,
+      reopenClosedTab,
+      startRename,
     ],
   );
 
@@ -804,6 +975,65 @@ Open the release page to download the installer?`,
     },
     [recent, runAction],
   );
+  const paletteItems: PaletteItem[] = [
+    { id: "new", label: "New drawing", shortcut: "Ctrl+N", keywords: "create blank" },
+    { id: "open", label: "Open drawing...", shortcut: "Ctrl+O", keywords: "load file owb" },
+    { id: "show-recent", label: "Show recent drawings", keywords: "history recent panel" },
+    { id: "save", label: "Save", shortcut: "Ctrl+S", keywords: "store file" },
+    { id: "save-as", label: "Save as...", shortcut: "Ctrl+Shift+S", keywords: "save copy" },
+    { id: "export-png", label: "Export PNG...", keywords: "image picture download png" },
+    { id: "export-svg", label: "Export SVG...", keywords: "vector image download svg" },
+    { id: "copy-image", label: "Copy as image", shortcut: "Ctrl+Shift+C", keywords: "clipboard png copy" },
+    { id: "library-import", label: "Import library...", keywords: "owblib elements assets" },
+    { id: "library-export", label: "Export library...", keywords: "owblib save elements" },
+    { id: "check-updates", label: "Check for updates", keywords: "version release newer" },
+    { id: "update-install", label: "Download and install update", keywords: "install upgrade download" },
+    { id: "theme-system", label: "Theme: System", keywords: "appearance color mode" },
+    { id: "theme-light", label: "Theme: Light", keywords: "appearance color mode bright" },
+    { id: "theme-dark", label: "Theme: Dark", keywords: "appearance color mode night" },
+    { id: "shortcuts", label: "Keyboard shortcuts", keywords: "keys help hotkeys" },
+    { id: "about", label: "About ocawhiteboard", keywords: "version info app" },
+    { id: "recent-clear", label: "Clear recent files", keywords: "history remove list" },
+    { id: "quit", label: "Exit", keywords: "close quit app" },
+    { id: "rename-tab", label: "Rename tab...", shortcut: "F2", keywords: "tab name edit" },
+    { id: "close-other", label: "Close other tabs", keywords: "tab close keep" },
+    { id: "close-all", label: "Close all tabs", keywords: "tab close all" },
+    { id: "reopen-tab", label: "Reopen closed tab", shortcut: "Ctrl+Shift+T", keywords: "tab reopen restore closed" },
+    ...docs.map((doc) => ({
+      id: `tab:${doc.id}`,
+      label: `Go to tab: ${doc.name}`,
+      hint: doc.path ?? undefined,
+      keywords: "switch tab drawing open",
+    })),
+    ...recent.map((entry) => ({
+      id: `open-recent:${entry.path}`,
+      label: `Open recent: ${entry.name}`,
+      hint: entry.path,
+      keywords: "recent history file",
+    })),
+  ];
+
+  const handlePaletteSelect = (id: string) => {
+    if (id.startsWith("tab:")) {
+      switchTo(id.slice(4));
+      return;
+    }
+    if (id.startsWith("open-recent:")) {
+      void handleOpen(id.slice(12));
+      return;
+    }
+    if (id === "show-recent") {
+      setRecentOpen(true);
+      return;
+    }
+    if (id === "update-install") {
+      void startDownloadAndInstall();
+      return;
+    }
+    runAction(id as MenuAction);
+  };
+
+
 
   useEffect(() => {
     if (!isDesktop()) return;
@@ -816,6 +1046,45 @@ Open the release page to download the installer?`,
     if (!isDesktop()) return;
     void checkForUpdate().then((result) => showUpdateResult(result, false));
   }, [showUpdateResult]);
+
+  // Restore open tabs from session, unless a file was launched from OS.
+  useEffect(() => {
+    if (!editorReady) return;
+    if (sessionRestoreRequested) return;
+    setSessionRestoreRequested(true);
+    if (!isDesktop()) return;
+    if (launchFilePath()) return;
+    void (async () => {
+      try {
+        const recovery = await readRecovery();
+        if (recovery && recovery.docs.length > 0) return;
+        const record = await readSession();
+        if (!record || record.tabs.length === 0) return;
+        const count = record.tabs.length;
+        const idx = Math.min(record.activeIndex, count - 1);
+        const tabs = record.tabs.map((entry) => {
+          const doc = newDoc();
+          doc.path = entry.path;
+          doc.name = entry.name;
+          doc.snapshot = entry.snapshot;
+          doc.savedVersion = -1;
+          doc.dirty = true;
+          return doc;
+        });
+        setDocsList(tabs);
+        activeIdRef.current = tabs[idx].id;
+        setActiveId(tabs[idx].id);
+        savedVersionRef.current = -1;
+        baselineUntil.current = 0;
+        loadScene(tabs[idx].snapshot);
+        setMessage(
+          count === 1 ? "Restored one drawing" : `Restored ${count} drawings`,
+        );
+      } catch {
+        // A broken session file must not block startup.
+      }
+    })();
+  }, [editorReady, sessionRestoreRequested, loadScene, setDocsList]);
 
   // Drag and drop: open a dropped drawing file (.owb) in a tab.
   useEffect(() => {
@@ -854,9 +1123,10 @@ Open the release page to download the installer?`,
     if (!isDesktop()) return;
     const timer = window.setInterval(() => {
       void persistRecovery();
+      void persistSession();
     }, AUTOSAVE_MS);
     return () => window.clearInterval(timer);
-  }, [persistRecovery]);
+  }, [persistRecovery, persistSession]);
 
   /** Open a drawing or library file from a path, e.g. a file association launch. */
   const openFromPath = useCallback(
@@ -971,6 +1241,11 @@ Open the release page to download the installer?`,
       const mod = event.ctrlKey || event.metaKey;
       if (!mod) return;
       const key = event.key.toLowerCase();
+      if ((key === "p" && event.shiftKey) || (key === "k" && !event.shiftKey)) {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
       if (key === "s") {
         event.preventDefault();
         void (event.shiftKey ? handleSaveAs() : handleSave());
@@ -983,11 +1258,26 @@ Open the release page to download the installer?`,
       } else if (key === "c" && event.shiftKey) {
         event.preventDefault();
         void handleCopyImage();
+      } else if (key === "t" && event.shiftKey) {
+        event.preventDefault();
+        reopenClosedTab();
+      }
+    };
+    const onRenameKey = (event: KeyboardEvent) => {
+      if (event.key === "F2") {
+        const tag = (event.target as HTMLElement | null)?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA") return;
+        event.preventDefault();
+        startRename(activeIdRef.current);
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleCopyImage, handleNew, handleOpen, handleSave, handleSaveAs]);
+    window.addEventListener("keydown", onRenameKey);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onRenameKey);
+    };
+  }, [handleCopyImage, handleNew, handleOpen, handleSave, handleSaveAs, reopenClosedTab, startRename]);
 
   return (
     <div className="app">
@@ -1005,6 +1295,13 @@ Open the release page to download the installer?`,
         onSelect={switchTo}
         onClose={(id) => void closeTab(id)}
         onNew={handleNew}
+        renamingId={renamingId}
+        onRename={startRename}
+        onRenameCommit={(id, name) => applyRename(id, name)}
+        onRenameCancel={cancelRename}
+        onMove={moveTab}
+        onCloseOther={(id) => void closeOtherTabs(id)}
+        onCloseAll={() => void closeAllTabs()}
       />
 
       <header className="toolbar">
@@ -1015,6 +1312,9 @@ Open the release page to download the installer?`,
           <button type="button" onClick={() => setRecentOpen(true)}>
             Recent
           </button>
+          <button type="button" onClick={() => setPaletteOpen(true)} title="Ctrl+Shift+P">
+            Commands
+          </button>
           <button type="button" onClick={() => void handleSave()}>
             Save
           </button>
@@ -1022,6 +1322,7 @@ Open the release page to download the installer?`,
             Save as
           </button>
           <span className="divider" />
+          <button type="button" onClick={() => void startDownloadAndInstall()}>Update</button>
           <button type="button" onClick={() => void handleExportPng()}>
             PNG
           </button>
@@ -1068,6 +1369,13 @@ Open the release page to download the installer?`,
         </Excalidraw>
       </main>
 
+      {paletteOpen ? (
+        <CommandPalette
+          items={paletteItems}
+          onSelect={handlePaletteSelect}
+          onClose={() => setPaletteOpen(false)}
+        />
+      ) : null}
       {recentOpen ? (
         <RecentPanel
           entries={recent}
@@ -1086,6 +1394,29 @@ Open the release page to download the installer?`,
       ) : null}
       {dialog ? <Dialog request={dialog} onClose={closeDialog} /> : null}
       {message ? <div className="toast">{message}</div> : null}
+      {updateProgress ? (
+        <div className="update-progress" role="status">
+          <span>
+            Downloading update… {updateProgress.total > 0 ? `${Math.round((updateProgress.received / updateProgress.total) * 100)}%` : `${Math.round(updateProgress.received / 1024)} KB`}
+          </span>
+          <div className="update-bar">
+            <div
+              className="update-fill"
+              style={{ width: updateProgress.total > 0 ? `${(updateProgress.received / updateProgress.total) * 100}%` : "0%" }}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              updateAbortRef.current?.abort();
+              setUpdateProgress(null);
+              setMessage("Download cancelled");
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      ) : null}
       <ResizeHandles />
     </div>
   );

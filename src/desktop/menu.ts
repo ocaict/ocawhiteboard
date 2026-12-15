@@ -19,7 +19,12 @@ export type MenuAction =
   | "theme-system"
   | "theme-light"
   | "theme-dark"
-  | "recent-clear";
+  | "recent-clear"
+  | "rename-tab"
+  | "close-other"
+  | "close-all"
+  | "reopen-tab"
+  | "commands";
 
 export type MenuItem = {
   id?: string;
@@ -70,6 +75,17 @@ export function buildMenu(context: MenuContext): MenuItem[] {
       ],
     },
     {
+      id: "tabs",
+      text: "Tabs",
+      menuItems: [
+        { id: "rename-tab", text: "Rename tab...", shortcut: "F2" },
+        { text: "-" },
+        { id: "close-other", text: "Close other tabs" },
+        { id: "close-all", text: "Close all tabs" },
+        { id: "reopen-tab", text: "Reopen closed tab", shortcut: "Ctrl+Shift+T" },
+      ],
+    },
+    {
       id: "view",
       text: "View",
       menuItems: [
@@ -82,6 +98,7 @@ export function buildMenu(context: MenuContext): MenuItem[] {
       id: "help",
       text: "Help",
       menuItems: [
+        { id: "commands", text: "Command palette...", shortcut: "Ctrl+Shift+P" },
         { id: "shortcuts", text: "Keyboard shortcuts" },
         { id: "check-updates", text: "Check for updates" },
         { id: "about", text: "About ocawhiteboard" },

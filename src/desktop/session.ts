@@ -5,6 +5,7 @@ import { nl } from "./env";
 const APP_DIR = "ocawhiteboard";
 const RECOVERY_FILE = "recovery.json";
 const RECENT_FILE = "recent.json";
+const SESSION_FILE = "session.json";
 const MAX_RECENT = 8;
 
 export type RecoveryDoc = {
@@ -23,6 +24,19 @@ export type RecentEntry = {
   path: string;
   name: string;
   openedAt: number;
+};
+
+export type SessionTab = {
+  path: string | null;
+  name: string;
+  /** Serialized .owb scene, or null for a blank tab. */
+  snapshot: string | null;
+};
+
+export type SessionRecord = {
+  savedAt: number;
+  activeIndex: number;
+  tabs: SessionTab[];
 };
 
 let dataDirPromise: Promise<string> | null = null;
@@ -172,5 +186,45 @@ export async function pathExists(path: string): Promise<boolean> {
     return stats.isFile;
   } catch {
     return false;
+  }
+}
+
+// ---- Session (open tabs) ----
+
+export function normalizeSession(value: unknown): SessionRecord | null {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  if (!Array.isArray(raw.tabs)) return null;
+  const tabs: SessionRecord["tabs"] = [];
+  for (const item of raw.tabs) {
+    if (typeof item !== "object" || item === null) continue;
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.name !== "string") continue;
+    tabs.push({
+      path: typeof entry.path === "string" ? entry.path : null,
+      name: entry.name,
+      snapshot: typeof entry.snapshot === "string" ? entry.snapshot : null,
+    });
+  }
+  if (tabs.length === 0) return null;
+  const index = typeof raw.activeIndex === "number" ? Math.floor(raw.activeIndex) : 0;
+  const clamped = Math.min(Math.max(0, index), tabs.length - 1);
+  const savedAt = typeof raw.savedAt === "number" ? raw.savedAt : Date.now();
+  return { savedAt, activeIndex: clamped, tabs };
+}
+
+export async function readSession(): Promise<SessionRecord | null> {
+  return normalizeSession(await readJson<unknown>(SESSION_FILE));
+}
+
+export async function writeSession(record: SessionRecord): Promise<void> {
+  await writeJson(SESSION_FILE, record);
+}
+
+export async function clearSession(): Promise<void> {
+  try {
+    await nl().filesystem.remove(joinPath(await dataDir(), SESSION_FILE));
+  } catch {
+    // Nothing to remove.
   }
 }

@@ -7,6 +7,9 @@ export function shortcutsText(): string {
     "Save: Ctrl+S",
     "Save as: Ctrl+Shift+S",
     "Copy as image: Ctrl+Shift+C",
+    "Command palette: Ctrl+Shift+P or Ctrl+K",
+    "Rename tab: F2 or double-click a tab",
+    "Reopen closed tab: Ctrl+Shift+T",
     "",
     "The editor also supports its own shortcuts.",
   ].join("\n");

@@ -1,5 +1,8 @@
+import { nl } from "./env";
+import { dataDir } from "./session";
+
 export type UpdateCheck =
-  | { status: "update"; version: string; url: string }
+  | { status: "update"; version: string; url: string; downloadUrl?: string }
   | { status: "current"; version: string }
   | { status: "error" };
 
@@ -19,11 +22,17 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+type ReleaseAsset = {
+  name?: unknown;
+  browser_download_url?: unknown;
+};
+
 type ReleaseInfo = {
   tag_name?: unknown;
   html_url?: unknown;
   draft?: unknown;
   prerelease?: unknown;
+  assets?: unknown;
 };
 
 /** Parse the latest GitHub release JSON into a check result. */
@@ -37,7 +46,18 @@ export function parseRelease(release: ReleaseInfo, current: string): UpdateCheck
     return { status: "current", version: current };
   }
   if (compareVersions(rawVersion, current) > 0) {
-    return { status: "update", version: rawVersion, url: release.html_url };
+    let downloadUrl: string | undefined;
+    if (Array.isArray(release.assets)) {
+      for (const asset of release.assets as ReleaseAsset[]) {
+        const name = typeof asset.name === "string" ? asset.name : "";
+        const url = typeof asset.browser_download_url === "string" ? asset.browser_download_url : "";
+        if (url && /\.exe$/i.test(name)) {
+          downloadUrl = url;
+          break;
+        }
+      }
+    }
+    return { status: "update", version: rawVersion, url: release.html_url, downloadUrl };
   }
   return { status: "current", version: current };
 }
@@ -61,4 +81,82 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
   } catch {
     return { status: "error" };
   }
+}
+
+/** Download a file from a URL and save it to a path. Runs progress callback per chunk. */
+export async function downloadFileWithProgress(
+  url: string,
+  destDir: string,
+  fileName: string,
+  onProgress: (received: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  try {
+    const response = await fetch(url, {
+      signal,
+      headers: { Accept: "application/octet-stream" },
+    });
+    if (!response.ok) return null;
+    const total = Number(response.headers.get("content-length") ?? 0);
+    const reader = response.body?.getReader();
+    if (!reader) {
+      const buffer = await response.arrayBuffer();
+      const fullPath = `${destDir.replace(/[\\/]+$/, "")}/${fileName}`;
+      await nl().filesystem.writeBinaryFile(fullPath, buffer);
+      onProgress(buffer.byteLength, total || buffer.byteLength);
+      return fullPath;
+    }
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        received += value.byteLength;
+        onProgress(received, total);
+      }
+    }
+    const combined = new Uint8Array(received);
+    let offset = 0;
+    for (const chunk of chunks) {
+      combined.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const fullPath = `${destDir.replace(/[\\/]+$/, "")}/${fileName}`;
+    // writeBinaryFile expects ArrayBuffer
+    await nl().filesystem.writeBinaryFile(fullPath, combined.buffer as ArrayBuffer);
+    return fullPath;
+  } catch {
+    return null;
+  }
+}
+
+/** Start the NSIS installer that was saved to a data-dir path. Assumes admin elevation prompt will fire. */
+export async function startInstaller(installerPath: string): Promise<void> {
+  try {
+    await nl().os.open(installerPath);
+  } catch {
+    try {
+      await nl().os.execCommand(installerPath, { background: true });
+    } catch {
+      /* Ignore; user can run manually */
+    }
+  }
+}
+
+/** Try to download the new release and start the installer. onProgress for UI. */
+export async function downloadAndStartUpdate(
+  update: Extract<UpdateCheck, { status: "update" }>,
+  onProgress: (received: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const downloadUrl = update.downloadUrl;
+  if (!downloadUrl) return false;
+  const fileName = `ocawhiteboard-${update.version}-setup.exe`;
+  const destDir = await dataDir();
+  const path = await downloadFileWithProgress(downloadUrl, destDir, fileName, onProgress, signal);
+  if (!path) return false;
+  await startInstaller(path);
+  return true;
 }

@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { fileNameOf, parseScene, sceneFileText, withExtension } from "../src/desktop/files";
 import { libraryFile, parseLibrary } from "../src/desktop/library";
 import { buildMenu } from "../src/desktop/menu";
-import { normalizeRecovery } from "../src/desktop/session";
+import { normalizeRecovery, normalizeSession } from "../src/desktop/session";
 import { compareVersions, parseRelease } from "../src/desktop/update";
+import { filterPaletteItems } from "../src/ui/CommandPalette";
 
 const scene = {
   type: "owb",
@@ -110,7 +111,7 @@ describe("updates", () => {
   it("turns a newer release into an update result", () => {
     expect(
       parseRelease({ tag_name: "v0.2.0", html_url: "https://example.com" }, "0.1.0"),
-    ).toEqual({ status: "update", version: "0.2.0", url: "https://example.com" });
+    ).toEqual({ status: "update", version: "0.2.0", url: "https://example.com", downloadUrl: undefined });
   });
 
   it("reports the current version for the same or an older release", () => {
@@ -121,5 +122,82 @@ describe("updates", () => {
 
   it("handles bad release data", () => {
     expect(parseRelease({}, "0.1.0")).toEqual({ status: "error" });
+  });
+});
+
+describe("command palette", () => {
+  const items = [
+    { id: "save", label: "Save", shortcut: "Ctrl+S" },
+    { id: "save-as", label: "Save as...", shortcut: "Ctrl+Shift+S", keywords: "copy" },
+    { id: "open", label: "Open drawing...", keywords: "load file" },
+    { id: "export-png", label: "Export PNG...", keywords: "image picture" },
+    { id: "quit", label: "Exit", keywords: "close app" },
+  ];
+
+  it("returns all items for an empty search", () => {
+    expect(filterPaletteItems(items, "")).toHaveLength(items.length);
+    expect(filterPaletteItems(items, "   ")).toHaveLength(items.length);
+  });
+
+  it("matches by label start and keeps the original order on ties", () => {
+    expect(filterPaletteItems(items, "sav").map((item) => item.id)).toEqual(["save", "save-as"]);
+  });
+
+  it("does not depend on case", () => {
+    expect(filterPaletteItems(items, "PNG").map((item) => item.id)).toEqual(["export-png", "open"]);
+  });
+
+  it("matches keywords and hints", () => {
+    expect(filterPaletteItems(items, "copy").map((item) => item.id)).toEqual(["save-as"]);
+    expect(filterPaletteItems(items, "picture").map((item) => item.id)).toEqual(["export-png"]);
+  });
+
+  it("ranks a start-of-word match above a mid-word match", () => {
+    const ranked = filterPaletteItems(
+      [
+        { id: "inword", label: "Unsaved changes" },
+        { id: "wordstart", label: "Save drawing" },
+      ],
+      "sav",
+    );
+    expect(ranked.map((item) => item.id)).toEqual(["wordstart", "inword"]);
+  });
+
+  it("accepts scattered letters in order", () => {
+    expect(filterPaletteItems(items, "sv").map((item) => item.id)).toContain("save");
+  });
+
+  it("returns an empty list for no match", () => {
+    expect(filterPaletteItems(items, "zzzz")).toEqual([]);
+  });
+});
+
+describe("session", () => {
+  it("reads tabs with their snapshots and clamps the active index", () => {
+    const record = normalizeSession({
+      savedAt: 20,
+      activeIndex: 9,
+      tabs: [
+        { path: "a.owb", name: "a.owb", snapshot: "{ }" },
+        { path: null, name: "Untitled", snapshot: null },
+      ],
+    });
+    expect(record?.tabs).toHaveLength(2);
+    expect(record?.tabs[0].snapshot).toBe("{ }");
+    expect(record?.tabs[1].path).toBeNull();
+    expect(record?.activeIndex).toBe(1);
+  });
+
+  it("drops broken entries and rejects empty records", () => {
+    expect(normalizeSession({ tabs: [{ path: "a.owb" }] })).toBeNull();
+    expect(normalizeSession({ tabs: [] })).toBeNull();
+    expect(normalizeSession(null)).toBeNull();
+    expect(normalizeSession("bad")).toBeNull();
+    expect(normalizeSession({ savedAt: 1 })).toBeNull();
+  });
+
+  it("fills a missing snapshot with null", () => {
+    const record = normalizeSession({ tabs: [{ name: "a.owb" }] });
+    expect(record?.tabs[0].snapshot).toBeNull();
   });
 });
