@@ -5,6 +5,8 @@ import { buildMenu } from "../src/desktop/menu";
 import { normalizeRecovery, normalizeSession } from "../src/desktop/session";
 import { compareVersions, parseRelease } from "../src/desktop/update";
 import { filterPaletteItems } from "../src/ui/CommandPalette";
+import { pdfPageSize } from "../src/desktop/pdfPage";
+import { DEFAULT_SETTINGS, normalizeSettings } from "../src/desktop/settings";
 
 const scene = {
   type: "owb",
@@ -199,5 +201,59 @@ describe("session", () => {
   it("fills a missing snapshot with null", () => {
     const record = normalizeSession({ tabs: [{ name: "a.owb" }] });
     expect(record?.tabs[0].snapshot).toBeNull();
+  });
+});
+
+describe("pdf page size", () => {
+  it("makes a landscape page for a wide drawing", () => {
+    expect(pdfPageSize(2000, 1000)).toEqual({ width: 594, height: 297, orientation: "landscape" });
+  });
+
+  it("makes a portrait page for a tall drawing", () => {
+    expect(pdfPageSize(1000, 2000)).toEqual({ width: 297, height: 594, orientation: "portrait" });
+  });
+
+  it("makes a square landscape page for a square drawing", () => {
+    expect(pdfPageSize(1000, 1000)).toEqual({ width: 297, height: 297, orientation: "landscape" });
+  });
+
+  it("guards zero, negative and non-finite sizes", () => {
+    expect(pdfPageSize(0, 0)).toEqual({ width: 297, height: 297, orientation: "landscape" });
+    expect(pdfPageSize(-5, -5)).toEqual({ width: 297, height: 297, orientation: "landscape" });
+    expect(pdfPageSize(Number.NaN, Number.NaN)).toEqual({ width: 297, height: 297, orientation: "landscape" });
+    expect(pdfPageSize(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY)).toEqual({ width: 297, height: 297, orientation: "landscape" });
+  });
+});
+
+describe("settings", () => {
+  it("uses defaults for empty or bad values", () => {
+    expect(normalizeSettings(null)).toEqual(DEFAULT_SETTINGS);
+    expect(normalizeSettings("bad")).toEqual(DEFAULT_SETTINGS);
+    expect(normalizeSettings({})).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("keeps good values and floors the autosave time", () => {
+    expect(normalizeSettings({ theme: "dark", autosaveMs: 15000 })).toEqual({
+      theme: "dark",
+      autosaveMs: 15000,
+    });
+    expect(normalizeSettings({ theme: "light", autosaveMs: 5999.9 }).autosaveMs).toBe(5999);
+    expect(normalizeSettings({ theme: "dark", autosaveMs: 0 }).autosaveMs).toBe(0);
+  });
+
+  it("fixes bad fields one by one", () => {
+    expect(normalizeSettings({ theme: "blue", autosaveMs: 30000 })).toEqual({
+      theme: "system",
+      autosaveMs: 30000,
+    });
+    expect(normalizeSettings({ theme: "dark", autosaveMs: -5 }).autosaveMs).toBe(5000);
+    expect(normalizeSettings({ theme: "dark", autosaveMs: Number.NaN }).autosaveMs).toBe(5000);
+    expect(normalizeSettings({ theme: "dark", autosaveMs: "5000" }).autosaveMs).toBe(5000);
+  });
+
+  it("shows Settings in the Help menu", () => {
+    const menu = buildMenu({ theme: "system", recent: [] });
+    const help = menu.find((item) => item.id === "help");
+    expect(help?.menuItems?.some((item) => item.id === "settings")).toBe(true);
   });
 });

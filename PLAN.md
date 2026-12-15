@@ -118,10 +118,10 @@ Image insert uses WebView2's own file picker (`showOpenFilePicker`), so CDP cann
 - [x] Automated tests for parsing, menus, recovery and version checks
 - [x] Clean build output before each build so old bundles do not bloat the installer
 - [x] Branded welcome screen, main menu and display text
-- [ ] Command palette for app actions
-- [ ] PDF export option
-- [ ] Tab rename and reorder
-- [ ] Settings panel (default theme, autosave interval)
+- [x] Command palette for app actions
+- [x] PDF export option
+- [x] Tab rename and reorder
+- [x] Settings panel (default theme, autosave interval)
 
 ## Risks
 

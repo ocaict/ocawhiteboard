@@ -5,7 +5,7 @@ import "@excalidraw/excalidraw/index.css";
 import { exitApp, setCloseHandler } from "./desktop/close";
 import { APP_VERSION, aboutText, shortcutsText } from "./desktop/dialogs";
 import { isDesktop, openExternal, setWindowTitle } from "./desktop/env";
-import { createPng, createSvg } from "./desktop/export";
+import { createPdf, createPng, createSvg } from "./desktop/export";
 import type { OpenedScene } from "./desktop/files";
 import {
   chooseExportPath,
@@ -28,7 +28,7 @@ import {
   readLibraryFile,
   writeLibraryFile,
 } from "./desktop/library";
-import { buildMenu, type MenuAction, type ThemeChoice } from "./desktop/menu";
+import { buildMenu, type MenuAction } from "./desktop/menu";
 import {
   addRecent,
   clearRecent,
@@ -54,12 +54,11 @@ import { MenuBar } from "./ui/MenuBar";
 import { ResizeHandles } from "./ui/ResizeHandles";
 import { BrandMenu } from "./ui/BrandMenu";
 import { BrandWelcome } from "./ui/BrandWelcome";
+import { SettingsPanel } from "./ui/SettingsPanel";
+import { normalizeSettings, readSettings, saveSettings, type Settings } from "./desktop/settings";
 
 const UNTITLED = "Untitled";
 const APP_NAME = "ocawhiteboard";
-const THEME_KEY = "ocawhiteboard.theme";
-const AUTOSAVE_MS = 5000;
-/** Ignore editor changes right after a scene load while the editor settles. */
 const BASELINE_MS = 600;
 
 /** One open document. `snapshot` is the serialized scene kept while it is inactive. */
@@ -86,9 +85,9 @@ function newDoc(): Doc {
   };
 }
 
-function storedTheme(): ThemeChoice {
-  const value = localStorage.getItem(THEME_KEY);
-  return value === "light" || value === "dark" ? value : "system";
+/** Convert a theme key to resolved theme for Excalidraw. */
+function resolveTheme(theme: "system" | "light" | "dark", systemDark: boolean): "light" | "dark" {
+  return theme === "system" ? (systemDark ? "dark" : "light") : theme;
 }
 
 export default function App() {
@@ -97,7 +96,8 @@ export default function App() {
   const [docs, setDocs] = useState<Doc[]>(() => [newDoc()]);
   const [activeId, setActiveId] = useState<string>(() => docs[0].id);
   const [message, setMessage] = useState<string | null>(null);
-  const [theme, setTheme] = useState<ThemeChoice>(storedTheme);
+  const [theme, setTheme] = useState<"system" | "light" | "dark">(() => readSettings().theme);
+  const [autosaveMs, setAutosaveMs] = useState<number>(() => readSettings().autosaveMs);
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false,
   );
@@ -108,6 +108,7 @@ export default function App() {
   const [updateProgress, setUpdateProgress] = useState<{ received: number; total: number } | null>(null);
   const [sessionRestoreRequested, setSessionRestoreRequested] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [, setClosedTabs] = useState<Doc[]>([]);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const updateAbortRef = useRef<AbortController | null>(null);
@@ -132,7 +133,8 @@ export default function App() {
   }, [activeId]);
 
   useEffect(() => {
-    localStorage.setItem(THEME_KEY, theme);
+    saveSettings({ theme, autosaveMs: readSettings().autosaveMs });
+    localStorage.setItem("ocawhiteboard.theme", theme);
   }, [theme]);
 
   useEffect(() => {
@@ -172,9 +174,7 @@ export default function App() {
 
   useEffect(() => {
     if (!isDesktop()) return;
-    void readRecent()
-      .then(setRecent)
-      .catch(() => undefined);
+    void readRecent().then(setRecent).catch(() => undefined);
   }, []);
 
   const ask = useCallback((request: DialogRequest): Promise<string> => {
@@ -189,6 +189,14 @@ export default function App() {
     const resolve = dialogResolve.current;
     dialogResolve.current = null;
     resolve?.(id);
+  }, []);
+
+  const applySettings = useCallback((next: Settings) => {
+    const clean = normalizeSettings(next);
+    setTheme(clean.theme);
+    setAutosaveMs(clean.autosaveMs);
+    saveSettings(clean);
+    localStorage.setItem("ocawhiteboard.theme", clean.theme);
   }, []);
 
   const showInfo = useCallback(
@@ -268,8 +276,7 @@ Open the release page to download the installer?`,
     }
   }, [ask]);
 
-  const resolvedTheme: "light" | "dark" =
-    theme === "system" ? (systemDark ? "dark" : "light") : theme;
+  const resolvedTheme: "light" | "dark" = resolveTheme(theme, systemDark);
 
   const api = useCallback((): ExcalidrawImperativeAPI => {
     const instance = apiRef.current;
@@ -777,6 +784,22 @@ Open the release page to download the installer?`,
     }
   }, [api, fileName]);
 
+  const handleExportPdf = useCallback(async () => {
+    try {
+      const blob = await createPdf(api());
+      if (!isDesktop()) {
+        downloadBlob(blob, `${fileName}.pdf`);
+        return;
+      }
+      const path = await chooseExportPath(`${fileName}.pdf`, "pdf");
+      if (!path) return;
+      await writeBinaryFile(path, await blob.arrayBuffer());
+      setMessage("Exported PDF");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not export PDF.");
+    }
+  }, [api, fileName]);
+
   const handleCopyImage = useCallback(async () => {
     try {
       const blob = await exportPng();
@@ -892,6 +915,9 @@ Open the release page to download the installer?`,
         case "export-svg":
           void handleExportSvg();
           break;
+        case "export-pdf":
+          void handleExportPdf();
+          break;
         case "copy-image":
           void handleCopyImage();
           break;
@@ -931,13 +957,14 @@ Open the release page to download the installer?`,
         case "reopen-tab":
           reopenClosedTab();
           break;
+        case "settings":
+          setSettingsOpen(true);
+          break;
         case "commands":
           setPaletteOpen(true);
           break;
         case "recent-clear":
-          void clearRecent()
-            .then(() => setRecent([]))
-            .catch(() => undefined);
+          void clearRecent().then(() => setRecent([])).catch(() => undefined);
           break;
         case "quit":
           void requestExit();
@@ -951,6 +978,7 @@ Open the release page to download the installer?`,
       handleImportLibrary,
       handleExportPng,
       handleExportSvg,
+      handleExportPdf,
       handleNew,
       handleOpen,
       handleSave,
@@ -975,6 +1003,8 @@ Open the release page to download the installer?`,
     },
     [recent, runAction],
   );
+
+  /** Palette items - includes Settings entry. */
   const paletteItems: PaletteItem[] = [
     { id: "new", label: "New drawing", shortcut: "Ctrl+N", keywords: "create blank" },
     { id: "open", label: "Open drawing...", shortcut: "Ctrl+O", keywords: "load file owb" },
@@ -983,6 +1013,7 @@ Open the release page to download the installer?`,
     { id: "save-as", label: "Save as...", shortcut: "Ctrl+Shift+S", keywords: "save copy" },
     { id: "export-png", label: "Export PNG...", keywords: "image picture download png" },
     { id: "export-svg", label: "Export SVG...", keywords: "vector image download svg" },
+    { id: "export-pdf", label: "Export PDF...", keywords: "document print pdf download" },
     { id: "copy-image", label: "Copy as image", shortcut: "Ctrl+Shift+C", keywords: "clipboard png copy" },
     { id: "library-import", label: "Import library...", keywords: "owblib elements assets" },
     { id: "library-export", label: "Export library...", keywords: "owblib save elements" },
@@ -999,6 +1030,7 @@ Open the release page to download the installer?`,
     { id: "close-other", label: "Close other tabs", keywords: "tab close keep" },
     { id: "close-all", label: "Close all tabs", keywords: "tab close all" },
     { id: "reopen-tab", label: "Reopen closed tab", shortcut: "Ctrl+Shift+T", keywords: "tab reopen restore closed" },
+    { id: "settings", label: "Settings...", keywords: "app preferences theme autosave appearance" },
     ...docs.map((doc) => ({
       id: `tab:${doc.id}`,
       label: `Go to tab: ${doc.name}`,
@@ -1030,10 +1062,12 @@ Open the release page to download the installer?`,
       void startDownloadAndInstall();
       return;
     }
+    if (id === "settings") {
+      setSettingsOpen(true);
+      return;
+    }
     runAction(id as MenuAction);
   };
-
-
 
   useEffect(() => {
     if (!isDesktop()) return;
@@ -1121,12 +1155,13 @@ Open the release page to download the installer?`,
   // Autosave: keep a recovery snapshot of all dirty drawings.
   useEffect(() => {
     if (!isDesktop()) return;
+    if (autosaveMs <= 0) return;
     const timer = window.setInterval(() => {
       void persistRecovery();
       void persistSession();
-    }, AUTOSAVE_MS);
+    }, autosaveMs);
     return () => window.clearInterval(timer);
-  }, [persistRecovery, persistSession]);
+  }, [persistRecovery, persistSession, autosaveMs]);
 
   /** Open a drawing or library file from a path, e.g. a file association launch. */
   const openFromPath = useCallback(
@@ -1306,29 +1341,16 @@ Open the release page to download the installer?`,
 
       <header className="toolbar">
         <nav className="actions">
-          <button type="button" onClick={() => void handleOpen()}>
-            Open
-          </button>
-          <button type="button" onClick={() => setRecentOpen(true)}>
-            Recent
-          </button>
-          <button type="button" onClick={() => setPaletteOpen(true)} title="Ctrl+Shift+P">
-            Commands
-          </button>
-          <button type="button" onClick={() => void handleSave()}>
-            Save
-          </button>
-          <button type="button" onClick={() => void handleSaveAs()}>
-            Save as
-          </button>
+          <button type="button" onClick={() => void handleOpen()}>Open</button>
+          <button type="button" onClick={() => setRecentOpen(true)}>Recent</button>
+          <button type="button" onClick={() => setPaletteOpen(true)} title="Ctrl+Shift+P">Commands</button>
+          <button type="button" onClick={() => void handleSave()}>Save</button>
+          <button type="button" onClick={() => void handleSaveAs()}>Save as</button>
           <span className="divider" />
           <button type="button" onClick={() => void startDownloadAndInstall()}>Update</button>
-          <button type="button" onClick={() => void handleExportPng()}>
-            PNG
-          </button>
-          <button type="button" onClick={() => void handleExportSvg()}>
-            SVG
-          </button>
+          <button type="button" onClick={() => void handleExportPng()}>PNG</button>
+          <button type="button" onClick={() => void handleExportSvg()}>SVG</button>
+          <button type="button" onClick={() => void handleExportPdf()}>PDF</button>
         </nav>
       </header>
 
@@ -1385,14 +1407,19 @@ Open the release page to download the installer?`,
           }}
           onRemove={(path) => {
             forgetThumbnail(path);
-            void removeRecent(path)
-              .then(setRecent)
-              .catch(() => undefined);
+            void removeRecent(path).then(setRecent).catch(() => undefined);
           }}
           onClose={() => setRecentOpen(false)}
         />
       ) : null}
       {dialog ? <Dialog request={dialog} onClose={closeDialog} /> : null}
+      {settingsOpen ? (
+        <SettingsPanel
+          settings={{ theme, autosaveMs }}
+          onChange={applySettings}
+          onClose={() => setSettingsOpen(false)}
+        />
+      ) : null}
       {message ? <div className="toast">{message}</div> : null}
       {updateProgress ? (
         <div className="update-progress" role="status">

@@ -452,6 +452,55 @@ body {
   background: #1d4ed8;
 }
 
+.settings-panel {
+  width: min(380px, calc(100vw - 40px));
+}
+
+.settings-field {
+  margin-bottom: 16px;
+}
+
+.settings-field label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #27272a;
+}
+
+.settings-select {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #27272a;
+  font: inherit;
+  font-size: 14px;
+}
+
+.settings-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #71717a;
+}
+
+@media (prefers-color-scheme: dark) {
+  .settings-field label {
+    color: #e4e4e7;
+  }
+
+  .settings-select {
+    border-color: #3f3f46;
+    background: #27272a;
+    color: #f4f4f5;
+  }
+
+  .settings-hint {
+    color: #a1a1aa;
+  }
+}
+
 .resize-handle {
   position: fixed;
   z-index: 2000;

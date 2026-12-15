@@ -9,6 +9,7 @@ export type MenuAction =
   | "save-as"
   | "export-png"
   | "export-svg"
+  | "export-pdf"
   | "copy-image"
   | "library-import"
   | "library-export"
@@ -24,7 +25,8 @@ export type MenuAction =
   | "close-other"
   | "close-all"
   | "reopen-tab"
-  | "commands";
+  | "commands"
+  | "settings";
 
 export type MenuItem = {
   id?: string;
@@ -66,6 +68,7 @@ export function buildMenu(context: MenuContext): MenuItem[] {
         { text: "-" },
         { id: "export-png", text: "Export PNG..." },
         { id: "export-svg", text: "Export SVG..." },
+        { id: "export-pdf", text: "Export PDF..." },
         { id: "copy-image", text: "Copy as image", shortcut: "Ctrl+Shift+C" },
         { text: "-" },
         { id: "library-import", text: "Import library..." },
@@ -99,6 +102,7 @@ export function buildMenu(context: MenuContext): MenuItem[] {
       text: "Help",
       menuItems: [
         { id: "commands", text: "Command palette...", shortcut: "Ctrl+Shift+P" },
+        { id: "settings", text: "Settings..." },
         { id: "shortcuts", text: "Keyboard shortcuts" },
         { id: "check-updates", text: "Check for updates" },
         { id: "about", text: "About ocawhiteboard" },
