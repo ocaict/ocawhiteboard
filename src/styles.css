@@ -376,6 +376,20 @@ body {
   min-height: 0;
 }
 
+.canvas .brand-welcome-logo {
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.canvas .brand-welcome-name {
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
 .dialog-backdrop {
   position: fixed;
   inset: 0;

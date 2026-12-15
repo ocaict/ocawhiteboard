@@ -47,6 +47,8 @@ import { RecentPanel } from "./ui/RecentPanel";
 import { Tabs } from "./ui/Tabs";
 import { TitleBar } from "./ui/TitleBar";
 import { MenuBar } from "./ui/MenuBar";
+import { BrandMenu } from "./ui/BrandMenu";
+import { BrandWelcome } from "./ui/BrandWelcome";
 
 const UNTITLED = "Untitled";
 const APP_NAME = "ocawhiteboard";
@@ -985,7 +987,10 @@ export default function App() {
               changeViewBackgroundColor: true,
             },
           }}
-        />
+        >
+          <BrandWelcome />
+          <BrandMenu />
+        </Excalidraw>
       </main>
 
       {recentOpen ? (
