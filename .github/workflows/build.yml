@@ -3,12 +3,39 @@ name: Build and Release
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install NSIS
+        run: choco install nsis --no-progress
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build NSIS installer
+        run: npm run installer
+        shell: bash
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/installer/*.exe
+
+  linux:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -23,19 +50,38 @@ jobs:
       - name: Type-check and build
         run: npm run build
 
-      - name: Build NSIS installer
-        run: npm run installer
       - name: Build Debian package (deb)
-        run: neu builder deb --x64
+        run: npm run linux-deb
+
       - name: Build AppImage package
-        run: neu builder appimage --x64
+        run: npm run linux-appimage
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/debian/*.deb
+            dist/linux/*.AppImage
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Create GitHub release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION=$(node -p "require('./package.json').version")
-          RELEASE_NAME="ocawhiteboard v$VERSION"
-          gh release create "v$VERSION" \
-            --title "$RELEASE_NAME" \
-            --notes "Auto-generated release for ocawhiteboard" \
-            dist/installer/ocawhiteboard-setup.exe dist/debian/*.deb dist/linux/*.AppImage
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "ocawhiteboard ${GITHUB_REF_NAME}" \
+            --notes "Release for ocawhiteboard ${GITHUB_REF_NAME}" \
+            dist/*.exe dist/*.deb dist/*.AppImage
