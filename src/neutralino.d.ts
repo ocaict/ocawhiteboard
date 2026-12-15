@@ -55,6 +55,7 @@ declare global {
   const __APP_VERSION__: string;
   interface Window {
     Neutralino?: NeutralinoApi;
+    NL_ARGS?: string[];
     EXCALIDRAW_ASSET_PATH?: string;
   }
 }

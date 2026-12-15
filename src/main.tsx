@@ -1,8 +1,9 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles.css";
-import { installCloseGuard } from "./desktop/close";
+import { exitApp, installCloseGuard } from "./desktop/close";
 import { initDesktop } from "./desktop/env";
+import { claimSingleInstance } from "./desktop/singleInstance";
 
 const container = document.getElementById("root");
 if (!container) {
@@ -13,7 +14,11 @@ initDesktop()
   .catch((error) => {
     console.error("Neutralino init failed", error);
   })
-  .finally(() => {
+  .then(async (desktop) => {
+    if (desktop && !(await claimSingleInstance())) {
+      await exitApp().catch(() => undefined);
+      return;
+    }
     installCloseGuard();
     createRoot(container).render(<App />);
   });

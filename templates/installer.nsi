@@ -31,9 +31,25 @@ Section "Install"
     CreateShortcut "$SMPROGRAMS\{{APP_NAME}}\{{APP_NAME}}.lnk" "$INSTDIR\{{BINARY_NAME}}"
     CreateShortcut "$DESKTOP\{{APP_NAME}}.lnk" "$INSTDIR\{{BINARY_NAME}}"
 
-    ; Register .owb file type association
-    WriteRegStr HKCR ".owb" "$INSTDIR\ocawhiteboard.exe"
-    WriteRegStr HKCR "ocawhiteboardshell\Open\Command" "$INSTDIR\ocawhiteboard.exe" "%1"
+    ; Register .owb drawing file association
+    WriteRegStr HKCR ".owb" "" "ocawhiteboard.owb"
+    WriteRegStr HKCR "ocawhiteboard.owb" "" "ocawhiteboard drawing"
+    WriteRegStr HKCR "ocawhiteboard.owb\DefaultIcon" "" "$INSTDIR\{{BINARY_NAME}},0"
+    WriteRegStr HKCR "ocawhiteboard.owb\shell\open\command" "" '"$INSTDIR\{{BINARY_NAME}}" "%1"'
+
+    ; Register .owblib library file association
+    WriteRegStr HKCR ".owblib" "" "ocawhiteboard.owblib"
+    WriteRegStr HKCR "ocawhiteboard.owblib" "" "ocawhiteboard library"
+    WriteRegStr HKCR "ocawhiteboard.owblib\DefaultIcon" "" "$INSTDIR\{{BINARY_NAME}},0"
+    WriteRegStr HKCR "ocawhiteboard.owblib\shell\open\command" "" '"$INSTDIR\{{BINARY_NAME}}" "%1"'
+
+    ; Show ocawhiteboard in the "Open with" list for both file types
+    WriteRegStr HKCR "Applications\{{BINARY_NAME}}\SupportedTypes" ".owb" ""
+    WriteRegStr HKCR "Applications\{{BINARY_NAME}}\SupportedTypes" ".owblib" ""
+    WriteRegStr HKCR "Applications\{{BINARY_NAME}}\shell\open\command" "" '"$INSTDIR\{{BINARY_NAME}}" "%1"'
+
+    ; Tell Windows Explorer that file associations changed
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
@@ -52,6 +68,14 @@ Section "Uninstall"
     Delete "$SMPROGRAMS\{{APP_NAME}}\{{APP_NAME}}.lnk"
     RMDir "$SMPROGRAMS\{{APP_NAME}}"
     Delete "$DESKTOP\{{APP_NAME}}.lnk"
+
+    ; Remove file associations
+    DeleteRegKey HKCR ".owb"
+    DeleteRegKey HKCR "ocawhiteboard.owb"
+    DeleteRegKey HKCR ".owblib"
+    DeleteRegKey HKCR "ocawhiteboard.owblib"
+    DeleteRegKey HKCR "Applications\{{BINARY_NAME}}"
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{APP_ID}}"
 SectionEnd

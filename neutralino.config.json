@@ -2,6 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/neutralinojs/neutralinojs/main/schemas/neutralino.config.schema.json",
   "applicationId": "dev.ocawhiteboard.app",
   "applicationName": "ocawhiteboard",
+  "description": "ocawhiteboard",
   "updater": {
     "enabled": true,
     "mandatoryUpdate": false
@@ -17,7 +18,7 @@
   "tokenSecurity": "one-time",
   "logging": {
     "enabled": true,
-    "writeToLogFile": true
+    "writeToLogFile": false
   },
   "nativeAllowList": [
     "app.*",
@@ -57,6 +58,7 @@
       "hidden": false,
       "resizable": true,
       "exitProcessOnClose": false,
+      "useSavedState": false,
       "enableInspector": false
     }
   },

@@ -58,6 +58,13 @@ export async function openSceneAt(path: string): Promise<OpenedScene> {
   return { path, name: fileNameOf(path), scene };
 }
 
+/** File path passed by the OS when the app starts from a file association. */
+export function launchFilePath(): string | null {
+  if (!isDesktop()) return null;
+  const args = window.NL_ARGS ?? [];
+  return args.find((arg) => /\.(owb|owblib)$/i.test(arg)) ?? null;
+}
+
 export async function saveScene(path: string, json: string): Promise<void> {
   await nl().filesystem.writeFile(path, json);
 }

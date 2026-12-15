@@ -12,6 +12,7 @@ import {
   chooseSavePath,
   downloadBlob,
   fileNameOf,
+  launchFilePath,
   openScene,
   openSceneAt,
   parseScene,
@@ -40,6 +41,7 @@ import {
   type RecentEntry,
 } from "./desktop/session";
 import { forgetThumbnail } from "./desktop/thumbs";
+import { releaseSingleInstance, watchHandoff } from "./desktop/singleInstance";
 import { Dialog, type DialogRequest } from "./ui/Dialog";
 import { RecentPanel } from "./ui/RecentPanel";
 import { Tabs } from "./ui/Tabs";
@@ -104,6 +106,7 @@ export default function App() {
   const promptOpen = useRef(false);
   const quitStarted = useRef(false);
   const recoveryChecked = useRef(false);
+  const launchChecked = useRef(false);
   const baselineUntil = useRef(0);
   const dialogResolve = useRef<((id: string) => void) | null>(null);
 
@@ -621,6 +624,7 @@ export default function App() {
     quitStarted.current = true;
     try {
       await clearRecovery().catch(() => undefined);
+      await releaseSingleInstance().catch(() => undefined);
       await exitApp();
     } catch (e) {
       // ignore
@@ -790,11 +794,64 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
+  /** Open a drawing or library file from a path, e.g. a file association launch. */
+  const openFromPath = useCallback(
+    async (path: string) => {
+      if (/\.owblib$/i.test(path)) {
+        const items = await readLibraryFile(path);
+        await api().updateLibrary({
+          libraryItems: items,
+          merge: true,
+          openLibraryMenu: true,
+          prompt: false,
+        });
+        setMessage(`Imported ${items.length} library ${items.length === 1 ? "item" : "items"}`);
+        return;
+      }
+      const opened = await openSceneAt(path);
+      openDoc(opened);
+      if (opened.path) {
+        const entries = await addRecent(opened.path, opened.name).catch(() => null);
+        if (entries) setRecent(entries);
+      }
+      setMessage(`Opened ${opened.name}`);
+    },
+    [api, openDoc],
+  );
+
+  // Open the file passed by the OS (double-click or "Open with") once the editor is ready.
+  useEffect(() => {
+    if (!editorReady || launchChecked.current) return;
+    launchChecked.current = true;
+    if (!isDesktop()) return;
+    const path = launchFilePath();
+    if (!path) return;
+    void openFromPath(path).catch((error) => {
+      setMessage(error instanceof Error ? error.message : "Could not open that file.");
+    });
+  }, [editorReady, openFromPath]);
+
+  // Files sent by other app instances open in this window.
+  useEffect(() => {
+    if (!editorReady || !isDesktop()) return;
+    return watchHandoff((path) => {
+      if (!path) {
+        setMessage("ocawhiteboard is already running.");
+        return;
+      }
+      void openFromPath(path).catch((error) => {
+        setMessage(error instanceof Error ? error.message : "Could not open that file.");
+      });
+    });
+  }, [editorReady, openFromPath]);
+
   // Crash recovery: offer the previous session's unsaved work once.
   useEffect(() => {
     if (!editorReady || recoveryChecked.current) return;
     recoveryChecked.current = true;
     if (!isDesktop()) return;
+    // A file was passed by the OS, so do not cover it with a recovery prompt.
+    if (launchFilePath()) return;
     void (async () => {
       try {
         const record = await readRecovery();

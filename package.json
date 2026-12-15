@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "desktop": "npm run build && neu run",
     "package": "npm run build && neu build",
-    "installer": "npm run package && neu builder nsis",
+    "installer": "npm run package && node scripts/apply-nsis-template.mjs && neu builder nsis",
     "linux-deb": "npm run package && neu builder deb --x64",
     "linux-appimage": "npm run package && neu builder appimage --x64"
   },

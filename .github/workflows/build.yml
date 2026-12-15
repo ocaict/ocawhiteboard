@@ -24,7 +24,7 @@ jobs:
         run: npm run build
 
       - name: Build NSIS installer
-        run: neu builder nsis
+        run: npm run installer
       - name: Build Debian package (deb)
         run: neu builder deb --x64
       - name: Build AppImage package
